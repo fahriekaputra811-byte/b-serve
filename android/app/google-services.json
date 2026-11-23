@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "741012109673",
+    "project_id": "bserve-app-2026",
+    "storage_bucket": "bserve-app-2026.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:741012109673:android:d68d46269a850f56b0a5f8",
+        "android_client_info": {
+          "package_name": "com.example.bserve"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC1yuKUQ_-7G9WIqEQJKg2ljU85j_kRylQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
