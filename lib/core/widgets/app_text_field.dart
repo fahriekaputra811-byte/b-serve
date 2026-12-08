@@ -7,6 +7,10 @@ class AppTextField extends StatefulWidget {
   final IconData icon;
   final bool isPassword;
   final TextInputType keyboardType;
+  final TextInputAction? textInputAction;
+  final ValueChanged<String>? onFieldSubmitted;
+  final bool readOnly;
+  final bool enabled;
   final String? Function(String?)? validator;
 
   const AppTextField({
@@ -16,6 +20,10 @@ class AppTextField extends StatefulWidget {
     required this.icon,
     this.isPassword = false,
     this.keyboardType = TextInputType.text,
+    this.textInputAction,
+    this.onFieldSubmitted,
+    this.readOnly = false,
+    this.enabled = true,
     this.validator,
   });
 
@@ -32,6 +40,10 @@ class _AppTextFieldState extends State<AppTextField> {
       controller: widget.controller,
       obscureText: widget.isPassword && _hidden,
       keyboardType: widget.keyboardType,
+      textInputAction: widget.textInputAction,
+      onFieldSubmitted: widget.onFieldSubmitted,
+      readOnly: widget.readOnly,
+      enabled: widget.enabled,
       validator: widget.validator,
       style: const TextStyle(color: AppColors.primary),
       decoration: InputDecoration(

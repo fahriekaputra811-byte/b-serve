@@ -1,11 +1,26 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/utils/formatters.dart';
 import '../../services/order_service.dart';
 
 /// Tab "Notifikasi": dibuat otomatis dari riwayat pesanan.
 /// Nanti ganti dengan data dari server / push notification.
 class NotificationScreen extends StatelessWidget {
   const NotificationScreen({super.key});
+
+  Color _statusColor(String status) => switch (status) {
+        'Diproses' => Colors.orange,
+        'Selesai' => Colors.green,
+        'Dibatalkan' => Colors.red,
+        _ => AppColors.primary,
+      };
+
+  IconData _statusIcon(String status) => switch (status) {
+        'Diproses' => Icons.hourglass_top,
+        'Selesai' => Icons.check_circle,
+        'Dibatalkan' => Icons.cancel,
+        _ => Icons.notifications,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -28,13 +43,34 @@ class NotificationScreen extends StatelessWidget {
                       itemCount: orders.length,
                       itemBuilder: (_, i) {
                         final o = orders[i];
+                        final color = _statusColor(o.status);
                         return ListTile(
-                          leading: const CircleAvatar(
-                            backgroundColor: AppColors.primary,
-                            child: Icon(Icons.notifications, color: Colors.white),
+                          leading: CircleAvatar(
+                            backgroundColor: color,
+                            child: Icon(_statusIcon(o.status), color: Colors.white),
                           ),
                           title: Text('Pesanan ${o.service} ${o.status.toLowerCase()}'),
-                          subtitle: Text('Paket ${o.package} • deadline ${o.deadline}'),
+                          subtitle: Text(
+                            'Paket ${o.package} • ${Formatters.rupiah(o.total)} • deadline ${o.deadline}',
+                          ),
+                          onTap: () => showDialog(
+                            context: context,
+                            builder: (_) => AlertDialog(
+                              title: Text('${o.service} (${o.package})'),
+                              content: Text(
+                                'Status: ${o.status}\n'
+                                'Total: ${Formatters.rupiah(o.total)}\n'
+                                'Deadline: ${o.deadline}\n\n'
+                                'Catatan:\n${o.note}',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(context),
+                                  child: const Text('Tutup'),
+                                ),
+                              ],
+                            ),
+                          ),
                         );
                       },
                     ),

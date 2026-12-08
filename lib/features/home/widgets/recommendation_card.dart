@@ -10,7 +10,7 @@ class RecommendationCard extends StatelessWidget {
 
   const RecommendationCard({
     super.key,
-    this.imagePath = 'flutter_assets/images/logo.jpeg', // Langsung diarahkan ke file logo.jpg kamu
+    this.imagePath = 'flutter_assets/images/logo.jpeg',
     this.title = 'Desain Logo Minimalis',
     this.price = 'Mulai dari Rp 25.000',
     this.rating = '⭐ 4.9 (50)',
@@ -20,31 +20,42 @@ class RecommendationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(16),
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: AppColors.field,
-          borderRadius: BorderRadius.circular(12),
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.field),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.primary.withValues(alpha: 0.07),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
         child: Row(
           children: [
-            // Menampilkan gambar dari folder assets
             ClipRRect(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(12),
               child: Image.asset(
                 imagePath,
-                width: 56,
-                height: 56,
+                width: 60,
+                height: 60,
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) {
-                  // Fallback jika file gambar belum ada atau salah ketik path-nya
                   return Container(
-                    width: 56,
-                    height: 56,
-                    color: AppColors.primary.withOpacity(0.2),
-                    child: const Icon(Icons.image_not_supported, size: 24),
+                    width: 60,
+                    height: 60,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [AppColors.primary, AppColors.accent],
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.auto_awesome, color: Colors.white, size: 26),
                   );
                 },
               ),
@@ -57,18 +68,40 @@ class RecommendationCard extends StatelessWidget {
                   Text(
                     title,
                     style: const TextStyle(
-                      color: AppColors.primary,
+                      color: AppColors.dark,
                       fontWeight: FontWeight.bold,
+                      fontSize: 14,
                     ),
                   ),
                   const SizedBox(height: 2),
-                  Text(price),
-                  const SizedBox(height: 2),
-                  Text(rating),
+                  Text(
+                    price,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.field.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      rating,
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                    ),
+                  ),
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right, color: AppColors.primary),
+            const CircleAvatar(
+              radius: 16,
+              backgroundColor: AppColors.field,
+              child: Icon(Icons.chevron_right, color: AppColors.primary, size: 20),
+            ),
           ],
         ),
       ),

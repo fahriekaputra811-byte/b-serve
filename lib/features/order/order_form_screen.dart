@@ -5,11 +5,18 @@ import '../../core/widgets/primary_button.dart';
 import '../../models/order_model.dart';
 import '../../models/service_category.dart';
 import '../../services/order_service.dart';
+import '../payment/payment_screen.dart';
 
 /// Halaman form pemesanan jasa.
 class OrderFormScreen extends StatefulWidget {
   final ServiceCategory category;
-  const OrderFormScreen({super.key, required this.category});
+  final String sellerName;
+
+  const OrderFormScreen({
+    super.key,
+    required this.category,
+    this.sellerName = 'B-serve Official',
+  });
   @override
   State<OrderFormScreen> createState() => _OrderFormScreenState();
 }
@@ -17,6 +24,11 @@ class OrderFormScreen extends StatefulWidget {
 class _OrderFormScreenState extends State<OrderFormScreen> {
   // nama paket -> pengali harga
   static const _packages = {'Basic': 1, 'Standard': 2, 'Premium': 4};
+  static const _packageDetails = {
+    'Basic': '1x revisi • Estimasi pengerjaan standar',
+    'Standard': '3x revisi • File master & prioritas menengah',
+    'Premium': 'Revisi sepuasnya • File lengkap & prioritas utama',
+  };
 
   final _form = GlobalKey<FormState>();
   final _note = TextEditingController();
@@ -51,19 +63,24 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
       return;
     }
     setState(() => _loading = true);
-    await OrderService.instance.add(OrderModel(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      service: widget.category.name,
-      package: _package,
-      note: _note.text.trim(),
-      deadline: Formatters.date(_deadline!),
-      total: _total,
-    ));
-    if (!mounted) return;
-    Navigator.pop(context);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Pesanan berhasil dibuat. Cek tab Pesanan.')),
-    );
+    try {
+      final created = await OrderService.instance.add(OrderModel(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        service: widget.category.name,
+        package: _package,
+        note: _note.text.trim(),
+        deadline: Formatters.date(_deadline!),
+        total: _total,
+        sellerName: widget.sellerName,
+      ));
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => PaymentScreen(order: created)),
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
@@ -95,6 +112,11 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
                           onSelected: (_) => setState(() => _package = p),
                         ))
                     .toList(),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _packageDetails[_package] ?? '',
+                style: const TextStyle(fontSize: 12, color: AppColors.primary),
               ),
               const SizedBox(height: 16),
               const Text('Deskripsi Kebutuhan', style: TextStyle(fontWeight: FontWeight.bold)),

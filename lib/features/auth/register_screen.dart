@@ -114,6 +114,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     )),
                   ),
                 ),
+                const SizedBox(height: 8),
+                Center(
+                  child: TextButton.icon(
+                    onPressed: () =>
+                        Navigator.pushNamed(context, AppRoutes.sellerRegister),
+                    icon: const Icon(Icons.storefront, size: 18),
+                    label: const Text('Daftar Jadi Penjual'),
+                  ),
+                ),
               ],
             ),
           ),

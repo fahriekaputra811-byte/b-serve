@@ -1,30 +1,235 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:bserve/features/admin/admin_screen.dart';
+import 'package:bserve/features/auth/login_screen.dart';
+import 'package:bserve/features/home/home_tab.dart';
+import 'package:bserve/features/order/order_form_screen.dart';
+import 'package:bserve/features/order/order_screen.dart';
+import 'package:bserve/features/payment/payment_screen.dart';
+import 'package:bserve/features/profile/profile_screen.dart';
+import 'package:bserve/features/seller/seller_register_screen.dart';
+import 'package:bserve/features/seller/seller_screen.dart';
 import 'package:bserve/main.dart';
+import 'package:bserve/models/order_model.dart';
+import 'package:bserve/models/service_category.dart';
+import 'package:bserve/services/auth_service.dart';
+import 'package:bserve/services/order_service.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('BServeApp renders SplashScreen and navigates to LoginScreen',
+      (WidgetTester tester) async {
     await tester.pumpWidget(const BServeApp());
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(find.text('B-serve'), findsOneWidget);
+    expect(
+      find.text('Jasa Kreatif, Solusi Digital, dalam Satu Aplikasi'),
+      findsOneWidget,
+    );
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.text('Login'), findsOneWidget);
+  });
+
+  testWidgets('LoginScreen validates empty fields', (WidgetTester tester) async {
+    await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
+
+    await tester.tap(find.text('Login'));
     await tester.pump();
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('Email / No. HP wajib diisi'), findsOneWidget);
+    expect(find.text('Password wajib diisi'), findsOneWidget);
+  });
+
+  testWidgets('HomeTab filters service categories by search query',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: HomeTab())));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Desain Grafis'), findsOneWidget);
+    expect(find.text('Fotografi'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Web');
+    await tester.pump();
+
+    expect(find.text('Buat Web'), findsOneWidget);
+    expect(find.text('Fotografi'), findsNothing);
+  });
+
+  testWidgets('OrderFormScreen updates total price when package changes',
+      (WidgetTester tester) async {
+    final category = ServiceCategory.all[0]; // Desain Grafis, base 25000
+    await tester.pumpWidget(
+      MaterialApp(home: OrderFormScreen(category: category)),
+    );
+
+    expect(find.text('Rp 25.000'), findsOneWidget);
+
+    await tester.tap(find.text('Standard • Rp 50.000'));
+    await tester.pump();
+    expect(find.text('Rp 50.000'), findsOneWidget);
+
+    await tester.tap(find.text('Premium • Rp 100.000'));
+    await tester.pump();
+    expect(find.text('Rp 100.000'), findsOneWidget);
+  });
+
+  testWidgets('PaymentScreen shows QRIS template, E-Wallet, and Bank options',
+      (WidgetTester tester) async {
+    const order = OrderModel(
+      id: '999',
+      service: 'Desain Grafis',
+      package: 'Basic',
+      note: 'Logo toko',
+      deadline: '25/12/2026',
+      total: 25000,
+    );
+
+    await tester.pumpWidget(const MaterialApp(home: PaymentScreen(order: order)));
+    await tester.pumpAndSettle();
+    expect(find.text('Pembayaran Pesanan'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('TEMPLATE BARCODE QR'), 200);
+    expect(find.text('TEMPLATE BARCODE QR'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('E-Wallet'), -200);
+    await tester.tap(find.text('E-Wallet'));
+    await tester.pump();
+    expect(find.text('DANA'), findsOneWidget);
+    expect(find.text('OVO'), findsOneWidget);
+
+    await tester.tap(find.text('Bank'));
+    await tester.pump();
+    expect(find.text('BCA Virtual Account'), findsOneWidget);
+  });
+
+  testWidgets('OrderScreen restricts process/finish buttons to Admin only',
+      (WidgetTester tester) async {
+    await AuthService.instance
+        .login(AuthService.buyerDemoEmail, 'user123');
+    await OrderService.instance.load();
+    await OrderService.instance.add(const OrderModel(
+      id: 'ord-buyer-1',
+      service: 'Desain Grafis',
+      package: 'Basic',
+      note: 'Logo simpel',
+      deadline: '28/12/2026',
+      total: 25000,
+    ));
+
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: OrderScreen())));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bayar Sekarang'), findsOneWidget);
+    expect(find.text('Proses Pesanan'), findsNothing);
+    expect(find.text('Tandai Selesai'), findsNothing);
+  });
+
+  testWidgets('AdminScreen and SellerScreen render distinct role UIs',
+      (WidgetTester tester) async {
+    await AuthService.instance.login(AuthService.adminEmail, 'admin123');
+    await tester.pumpWidget(const MaterialApp(home: AdminScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Admin Panel • B-serve'), findsOneWidget);
+    expect(find.text('Kelola Pesanan'), findsOneWidget);
+
+    await AuthService.instance
+        .login(AuthService.sellerDemoEmail, 'penjual123');
+    await tester.pumpWidget(const MaterialApp(home: SellerScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Raka Creative Studio'), findsOneWidget);
+    expect(find.text('Tambah Jasa'), findsOneWidget);
+  });
+
+  testWidgets('ProfileScreen Edit Profil opens cleanly and updates bio',
+      (WidgetTester tester) async {
+    await AuthService.instance.login(AuthService.buyerDemoEmail, 'user123');
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ProfileScreen())));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ganti Cover'), findsOneWidget);
+    await tester.tap(find.text('Ganti Cover'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit Profil & Tampilan'), findsOneWidget);
+    expect(find.text('Background Profil'), findsOneWidget);
+
+    await tester.tap(find.text('Emerald'));
+    await tester.pump();
+    await tester.tap(find.text('Simpan Perubahan'));
+    await tester.pumpAndSettle();
+
+    final p = await AuthService.instance.currentProfile();
+    expect(p?['coverIndex'], '1');
+  });
+
+  testWidgets('SellerRegisterScreen renders category dropdown cleanly',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const MaterialApp(home: SellerRegisterScreen()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Daftar Jadi Penjual'), findsOneWidget);
+    expect(find.text('Kategori Keahlian Utama'), findsOneWidget);
+  });
+
+  testWidgets('Admin verify payment forwards order to Seller for completion & payout',
+      (WidgetTester tester) async {
+    await AuthService.instance.login(AuthService.buyerDemoEmail, 'user123');
+    await OrderService.instance.load();
+    await OrderService.instance.add(const OrderModel(
+      id: 'escrow-ui-1',
+      service: 'Desain Grafis',
+      package: 'Standard',
+      note: 'Logo brand kopi',
+      deadline: '30/12/2026',
+      total: 100000,
+    ));
+    await OrderService.instance.submitPayment(
+      orderId: 'escrow-ui-1',
+      method: 'QRIS',
+    );
+
+    // 1. Admin verifies payment (takes 10% fee, forwards 90% to Seller)
+    await AuthService.instance.login(AuthService.adminEmail, 'admin123');
+    await tester.pumpWidget(const MaterialApp(home: AdminScreen()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Kelola Pesanan'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Verifikasi Lunas & Teruskan ke Seller'), findsOneWidget);
+    await tester.tap(find.text('Verifikasi Lunas & Teruskan ke Seller'));
+    await tester.pumpAndSettle();
+
+    expect(OrderService.instance.allOrders.first.paymentStatus, 'Lunas');
+    expect(OrderService.instance.allOrders.first.adminFee, 10000);
+    expect(OrderService.instance.allOrders.first.sellerAmount, 90000);
+
+    // 2. Seller processes and completes order -> auto payout
+    await AuthService.instance.login(AuthService.sellerDemoEmail, 'penjual123');
+    await tester.pumpWidget(const MaterialApp(home: SellerScreen()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Pesanan Masuk'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Proses / Kerjakan'), findsOneWidget);
+    await tester.tap(find.text('Proses / Kerjakan'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Selesaikan & Cairkan Dana'), findsOneWidget);
+    await tester.tap(find.text('Selesaikan & Cairkan Dana'));
+    await tester.pumpAndSettle();
+
+    final doneOrder = OrderService.instance.allOrders.first;
+    expect(doneOrder.status, 'Selesai');
+    expect(doneOrder.payoutStatus, 'Cair ke Seller');
   });
 }

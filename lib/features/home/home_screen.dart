@@ -32,23 +32,37 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(child: IndexedStack(index: _index, children: _pages)),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _index,
-        onTap: (i) => setState(() => _index = i),
-        type: BottomNavigationBarType.fixed,
-        backgroundColor: AppColors.primary,
-        selectedItemColor: Colors.white,
-        unselectedItemColor: Colors.white60,
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-          BottomNavigationBarItem(icon: Icon(Icons.inventory_2), label: 'Pesanan'),
-          BottomNavigationBarItem(icon: Icon(Icons.notifications), label: 'Notifikasi'),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profil'),
-        ],
-      ),
+    return ListenableBuilder(
+      listenable: OrderService.instance,
+      builder: (context, _) {
+        final activeOrders = OrderService.instance.activeCount;
+        return Scaffold(
+          backgroundColor: Colors.white,
+          body: SafeArea(child: IndexedStack(index: _index, children: _pages)),
+          bottomNavigationBar: BottomNavigationBar(
+            currentIndex: _index,
+            onTap: (i) => setState(() => _index = i),
+            type: BottomNavigationBarType.fixed,
+            backgroundColor: AppColors.primary,
+            selectedItemColor: Colors.white,
+            unselectedItemColor: Colors.white60,
+            items: [
+              const BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
+              BottomNavigationBarItem(
+                icon: Badge(
+                  isLabelVisible: activeOrders > 0,
+                  label: Text('$activeOrders'),
+                  child: const Icon(Icons.inventory_2),
+                ),
+                label: 'Pesanan',
+              ),
+              const BottomNavigationBarItem(
+                  icon: Icon(Icons.notifications), label: 'Notifikasi'),
+              const BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profil'),
+            ],
+          ),
+        );
+      },
     );
   }
 }
