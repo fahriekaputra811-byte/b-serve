@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'firestore_sync.dart';
 
 /// Mengelola autentikasi pengguna (Buyer, Seller, Admin),
 /// termasuk akun dummy bawaan dan integrasi Firebase Google / Apple Sign-In.
@@ -13,6 +14,8 @@ class AuthService extends ChangeNotifier {
   static const _usersKey = 'users';
   static const _sessionKey = 'session_email';
   static const _seededKey = 'dummy_seeded_v1';
+  static const _rememberMeKey = 'remember_me_enabled_v1';
+  static const _rememberedEmailKey = 'remembered_email_v1';
 
   static const adminEmail = 'admin@bserve.id';
   static const sellerDemoEmail = 'penjual@bserve.id';
@@ -111,6 +114,7 @@ class AuthService extends ChangeNotifier {
     };
     await p.setString(_usersKey, jsonEncode(users));
     await p.setString(_sessionKey, key);
+    await FirestoreSync.instance.setDoc('users', key, Map<String, dynamic>.from(users[key] as Map));
     notifyListeners();
     return null;
   }
@@ -241,8 +245,12 @@ class AuthService extends ChangeNotifier {
     return null;
   }
 
-  /// Admin: menyetujui atau menolak pengajuan penjual.
-  Future<void> updateSellerStatus(String email, String sellerStatus) async {
+  /// Admin: menyetujui atau menolak pengajuan penjual (dengan alasan).
+  Future<void> updateSellerStatus(
+    String email,
+    String sellerStatus, {
+    String rejectionReason = '',
+  }) async {
     final p = await SharedPreferences.getInstance();
     final users = _loadUsers(p);
     final target = users[email];
@@ -250,6 +258,7 @@ class AuthService extends ChangeNotifier {
     users[email] = {
       ...Map<String, dynamic>.from(target as Map),
       'sellerStatus': sellerStatus,
+      if (rejectionReason.isNotEmpty) 'sellerRejectionReason': rejectionReason,
     };
     await p.setString(_usersKey, jsonEncode(users));
     notifyListeners();
@@ -276,13 +285,19 @@ class AuthService extends ChangeNotifier {
     }).toList();
   }
 
-  /// Perbarui nama, nomor HP, bio, dan tema profil akun yang sedang login.
+  /// Perbarui nama, nomor HP, bio, dan tema/foto profil akun yang sedang login.
   Future<String?> updateProfile({
     required String name,
     required String phone,
     String? bio,
     int? coverIndex,
     int? avatarIndex,
+    String? profileImageBase64,
+    String? coverImageBase64,
+    String? coverVideoUrl,
+    bool removeProfileImage = false,
+    bool removeCoverImage = false,
+    bool removeCoverVideo = false,
   }) async {
     final p = await SharedPreferences.getInstance();
     final email = p.getString(_sessionKey);
@@ -301,15 +316,31 @@ class AuthService extends ChangeNotifier {
       }
     }
 
-    users[email] = {
-      ...Map<String, dynamic>.from(current as Map),
-      'name': name.trim(),
-      'phone': cleanPhone,
-      if (bio != null) 'bio': bio.trim(),
-      if (coverIndex != null) 'coverIndex': coverIndex.toString(),
-      if (avatarIndex != null) 'avatarIndex': avatarIndex.toString(),
-    };
+    final updated = Map<String, dynamic>.from(current as Map);
+    updated['name'] = name.trim();
+    updated['phone'] = cleanPhone;
+    if (bio != null) updated['bio'] = bio.trim();
+    if (coverIndex != null) updated['coverIndex'] = coverIndex.toString();
+    if (avatarIndex != null) updated['avatarIndex'] = avatarIndex.toString();
+    if (removeProfileImage) {
+      updated.remove('profileImageBase64');
+    } else if (profileImageBase64 != null) {
+      updated['profileImageBase64'] = profileImageBase64;
+    }
+    if (removeCoverImage) {
+      updated.remove('coverImageBase64');
+    } else if (coverImageBase64 != null) {
+      updated['coverImageBase64'] = coverImageBase64;
+    }
+    if (removeCoverVideo) {
+      updated.remove('coverVideoUrl');
+    } else if (coverVideoUrl != null) {
+      updated['coverVideoUrl'] = coverVideoUrl;
+    }
+
+    users[email] = updated;
     await p.setString(_usersKey, jsonEncode(users));
+    await FirestoreSync.instance.setDoc('users', email, updated);
     notifyListeners();
     return null;
   }
@@ -336,6 +367,53 @@ class AuthService extends ChangeNotifier {
     return null;
   }
 
+  /// Remember Me: hanya menyimpan email (tidak pernah menyimpan password plaintext).
+  Future<void> setRememberMe(bool remember, String email) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_rememberMeKey, remember);
+    if (remember && email.trim().isNotEmpty) {
+      await p.setString(_rememberedEmailKey, email.trim().toLowerCase());
+    } else {
+      await p.remove(_rememberedEmailKey);
+    }
+  }
+
+  Future<bool> isRememberMeEnabled() async =>
+      (await SharedPreferences.getInstance()).getBool(_rememberMeKey) ?? true;
+
+  Future<String?> rememberedEmail() async {
+    final p = await SharedPreferences.getInstance();
+    if (p.getBool(_rememberMeKey) == false) return null;
+    return p.getString(_rememberedEmailKey);
+  }
+
+  /// Ambil profil publik pengguna/seller berdasarkan email.
+  Future<Map<String, String>?> profileByEmail(String email) async {
+    await ensureDemoAccounts();
+    final p = await SharedPreferences.getInstance();
+    final key = email.trim().toLowerCase();
+    final u = _loadUsers(p)[key];
+    if (u == null) return null;
+    return {
+      'name': u['name']?.toString() ?? '',
+      'email': key,
+      'phone': u['phone']?.toString() ?? '',
+      'role': u['role']?.toString() ?? 'buyer',
+      'storeName': u['storeName']?.toString() ?? '',
+      'sellerCategory': u['sellerCategory']?.toString() ?? '',
+      'sellerDescription': u['sellerDescription']?.toString() ?? '',
+      'sellerStatus': u['sellerStatus']?.toString() ?? '',
+      'sellerRejectionReason': u['sellerRejectionReason']?.toString() ?? '',
+      'provider': u['provider']?.toString() ?? 'local',
+      'bio': u['bio']?.toString() ?? '',
+      'coverIndex': u['coverIndex']?.toString() ?? '0',
+      'avatarIndex': u['avatarIndex']?.toString() ?? '0',
+      'profileImageBase64': u['profileImageBase64']?.toString() ?? '',
+      'coverImageBase64': u['coverImageBase64']?.toString() ?? '',
+      'coverVideoUrl': u['coverVideoUrl']?.toString() ?? '',
+    };
+  }
+
   /// Email user yang sedang login (null = belum login).
   Future<String?> currentEmail() async =>
       (await SharedPreferences.getInstance()).getString(_sessionKey);
@@ -360,6 +438,9 @@ class AuthService extends ChangeNotifier {
       'bio': u['bio']?.toString() ?? '',
       'coverIndex': u['coverIndex']?.toString() ?? '0',
       'avatarIndex': u['avatarIndex']?.toString() ?? '0',
+      'profileImageBase64': u['profileImageBase64']?.toString() ?? '',
+      'coverImageBase64': u['coverImageBase64']?.toString() ?? '',
+      'coverVideoUrl': u['coverVideoUrl']?.toString() ?? '',
     };
   }
 

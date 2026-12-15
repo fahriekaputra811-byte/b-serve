@@ -6,8 +6,14 @@ import 'package:bserve/core/utils/validators.dart';
 import 'package:bserve/models/order_model.dart';
 import 'package:bserve/models/seller_service_model.dart';
 import 'package:bserve/services/auth_service.dart';
+import 'package:bserve/services/chat_service.dart';
+import 'package:bserve/services/dispute_service.dart';
+import 'package:bserve/services/follow_service.dart';
+import 'package:bserve/services/notification_service.dart';
 import 'package:bserve/services/order_service.dart';
+import 'package:bserve/services/review_service.dart';
 import 'package:bserve/services/seller_service_repo.dart';
+import 'package:bserve/services/withdrawal_service.dart';
 
 void main() {
   setUp(() async {
@@ -99,6 +105,8 @@ void main() {
         bio: 'Desainer kreatif',
         coverIndex: 2,
         avatarIndex: 1,
+        profileImageBase64: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
+        coverImageBase64: 'https://res.cloudinary.com/demo/image/upload/cover.jpg',
       );
       expect(updErr, isNull);
       expect(await AuthService.instance.currentUser(), 'Budi Santoso');
@@ -106,6 +114,14 @@ void main() {
       expect(updatedProfile?['bio'], 'Desainer kreatif');
       expect(updatedProfile?['coverIndex'], '2');
       expect(updatedProfile?['avatarIndex'], '1');
+      expect(
+        updatedProfile?['profileImageBase64'],
+        'https://res.cloudinary.com/demo/image/upload/sample.jpg',
+      );
+      expect(
+        updatedProfile?['coverImageBase64'],
+        'https://res.cloudinary.com/demo/image/upload/cover.jpg',
+      );
 
       await AuthService.instance.logout();
       expect(await AuthService.instance.currentEmail(), isNull);
@@ -198,13 +214,144 @@ void main() {
       expect(verified.payoutStatus, 'Ditahan Admin');
 
       await OrderService.instance.startOrderBySeller('pay-1');
-      expect(OrderService.instance.orders.first.status, 'Diproses');
+      expect(OrderService.instance.orders.first.status, 'In Progress');
 
-      await OrderService.instance.completeOrderBySeller('pay-1');
+      await OrderService.instance.deliverWorkBySeller(
+        orderId: 'pay-1',
+        deliveryNote: 'Link hasil desain',
+      );
+      expect(
+        OrderService.instance.orders.first.status,
+        'Waiting for Buyer Confirmation',
+      );
+
+      await OrderService.instance.confirmCompletedByBuyer('pay-1');
       final completed = OrderService.instance.orders.first;
       expect(completed.status, 'Selesai');
-      expect(completed.payoutStatus, 'Cair ke Seller');
+      expect(completed.payoutStatus, 'Tersedia');
+      expect(completed.isWithinProtectionPeriod, isTrue);
       expect(completed.sellerAmount, 22500);
+    });
+
+    test('strict sellerId prevents orders from leaking between sellers', () async {
+      await AuthService.instance.login(AuthService.buyerDemoEmail, 'user123');
+      await OrderService.instance.load();
+
+      await OrderService.instance.add(const OrderModel(
+        id: 'ord-seller-a',
+        serviceId: 'srv-a',
+        service: 'Desain Grafis',
+        package: 'Basic',
+        note: 'Order untuk Seller A',
+        deadline: '25/12/2026',
+        total: 100000,
+        sellerId: 'sellera@bserve.id',
+        sellerName: 'Seller A',
+      ));
+
+      expect(OrderService.instance.ordersForSeller('sellera@bserve.id').length, 1);
+      expect(OrderService.instance.ordersForSeller('sellerb@bserve.id'), isEmpty);
+    });
+
+    test('WithdrawalService enforces available balance & prevents double withdrawal',
+        () async {
+      await WithdrawalService.instance.load();
+      await AuthService.instance.login(AuthService.buyerDemoEmail, 'user123');
+      await OrderService.instance.load();
+      await OrderService.instance.add(const OrderModel(
+        id: 'wd-ord-1',
+        serviceId: 'srv-1',
+        service: 'Desain Grafis',
+        package: 'Standard',
+        note: 'Logo',
+        deadline: '25/12/2026',
+        total: 100000,
+        sellerId: 'sellera@bserve.id',
+        sellerName: 'Seller A',
+      ));
+      await OrderService.instance.verifyPayment('wd-ord-1');
+      await OrderService.instance.startOrderBySeller('wd-ord-1');
+      await OrderService.instance.deliverWorkBySeller(
+        orderId: 'wd-ord-1',
+        deliveryNote: 'Done',
+      );
+      await OrderService.instance.confirmCompletedByBuyer('wd-ord-1');
+
+      expect(WithdrawalService.instance.availableBalance('sellera@bserve.id'), 90000);
+
+      final overErr = await WithdrawalService.instance.requestWithdrawal(
+        sellerId: 'sellera@bserve.id',
+        sellerName: 'Seller A',
+        amount: 95000,
+        bankName: 'BCA',
+        accountNumber: '1234567890',
+        accountHolder: 'Seller A',
+      );
+      expect(overErr, 'Nominal melebihi saldo tersedia');
+
+      final okErr = await WithdrawalService.instance.requestWithdrawal(
+        sellerId: 'sellera@bserve.id',
+        sellerName: 'Seller A',
+        amount: 90000,
+        bankName: 'BCA',
+        accountNumber: '1234567890',
+        accountHolder: 'Seller A',
+      );
+      expect(okErr, isNull);
+      expect(WithdrawalService.instance.availableBalance('sellera@bserve.id'), 0);
+      expect(WithdrawalService.instance.processingBalance('sellera@bserve.id'), 90000);
+    });
+
+    test('DisputeService & ReviewService enforce ownership & one-review-per-order',
+        () async {
+      await DisputeService.instance.load();
+      await ReviewService.instance.load();
+      await NotificationService.instance.load();
+      await AuthService.instance.login(AuthService.buyerDemoEmail, 'user123');
+      await OrderService.instance.load();
+
+      await OrderService.instance.add(const OrderModel(
+        id: 'rev-ord-1',
+        serviceId: 'srv-1',
+        service: 'Desain Logo',
+        package: 'Basic',
+        note: 'Logo',
+        deadline: '25/12/2026',
+        total: 50000,
+        sellerId: 'sellera@bserve.id',
+        sellerName: 'Seller A',
+      ));
+      await OrderService.instance.verifyPayment('rev-ord-1');
+      await OrderService.instance.startOrderBySeller('rev-ord-1');
+      await OrderService.instance.deliverWorkBySeller(
+        orderId: 'rev-ord-1',
+        deliveryNote: 'Done',
+      );
+      await OrderService.instance.confirmCompletedByBuyer('rev-ord-1');
+
+      final doneOrder = OrderService.instance.orders.first;
+      final r1 = await ReviewService.instance.addReview(
+        order: doneOrder,
+        rating: 5,
+        comment: 'Mantap!',
+      );
+      expect(r1, isNull);
+      final r2 = await ReviewService.instance.addReview(
+        order: doneOrder,
+        rating: 4,
+        comment: 'Duplikat',
+      );
+      expect(r2, 'Transaksi ini sudah pernah diberi ulasan');
+      expect(ReviewService.instance.statsForService('srv-1').average, 5.0);
+
+      final dErr = await DisputeService.instance.submitDispute(
+        order: doneOrder,
+        buyerId: AuthService.buyerDemoEmail,
+        reason: 'Hasil tidak sesuai deskripsi',
+        description: 'Warna tidak sesuai brief awal.',
+      );
+      expect(dErr, isNull);
+      expect(OrderService.instance.orders.first.payoutStatus, 'Dibekukan');
     });
   });
 
@@ -242,17 +389,111 @@ void main() {
 
       await SellerServiceRepo.instance.addService(const SellerServiceModel(
         id: 'srv-test',
-        sellerEmail: 'toko@example.com',
-        sellerName: 'Toko Test',
+        sellerEmail: AuthService.sellerDemoEmail,
+        sellerName: 'Raka Creative Studio',
         title: 'Foto Produk Katalog',
         categoryName: 'Fotografi',
         price: 120000,
         description: '10 foto produk resolusi tinggi',
       ));
-      expect(SellerServiceRepo.instance.bySeller('toko@example.com').length, 1);
+      expect(
+        SellerServiceRepo.instance.services.any((s) => s.id == 'srv-test'),
+        isTrue,
+      );
 
       await SellerServiceRepo.instance.removeService('srv-test');
-      expect(SellerServiceRepo.instance.bySeller('toko@example.com'), isEmpty);
+      expect(
+        SellerServiceRepo.instance.services.any((s) => s.id == 'srv-test'),
+        isFalse,
+      );
+    });
+  });
+
+  group('ChatFilter, ChatService & FollowService', () {
+    test('ChatFilter blocks WA numbers, bank/e-wallet info, and external links', () {
+      expect(ChatFilter.validateMessage('Halo kak, apakah bisa desain logo?'), isNull);
+      expect(ChatFilter.validateMessage('Hubungi WA 081234567890 ya'), isNotNull);
+      expect(ChatFilter.validateMessage('Chat ke +62 812-3456-7890'), isNotNull);
+      expect(ChatFilter.validateMessage('Transfer ke BCA 123456789'), isNotNull);
+      expect(ChatFilter.validateMessage('Kirim ke DANA atau OVO saja'), isNotNull);
+      expect(ChatFilter.validateMessage('Cek https://wa.me/6281234'), isNotNull);
+      expect(ChatFilter.validateMessage('Buka bit.ly/tokosaya'), isNotNull);
+    });
+
+    test('FollowService toggles follower count and ChatService sends safe messages',
+        () async {
+      await FollowService.instance.load();
+      await ChatService.instance.load();
+
+      await FollowService.instance.toggleFollow(
+        buyerEmail: 'user@bserve.id',
+        sellerEmail: 'penjual@bserve.id',
+      );
+      expect(FollowService.instance.followerCount('penjual@bserve.id'), 1);
+      expect(
+        FollowService.instance.isFollowing(
+          buyerEmail: 'user@bserve.id',
+          sellerEmail: 'penjual@bserve.id',
+        ),
+        isTrue,
+      );
+
+      final blocked = await ChatService.instance.sendMessage(
+        senderId: 'user@bserve.id',
+        senderName: 'Siti',
+        receiverId: 'penjual@bserve.id',
+        text: 'Bayar lewat BCA ya',
+      );
+      expect(blocked, isNotNull);
+
+      final ok = await ChatService.instance.sendMessage(
+        senderId: 'user@bserve.id',
+        senderName: 'Siti',
+        receiverId: 'penjual@bserve.id',
+        text: 'Halo kak, estimasi pengerjaan berapa hari?',
+      );
+      expect(ok, isNull);
+      expect(
+        ChatService.instance
+            .messagesInRoom('user@bserve.id', 'penjual@bserve.id')
+            .length,
+        1,
+      );
+
+      final msgId = ChatService.instance
+          .messagesInRoom('user@bserve.id', 'penjual@bserve.id')
+          .first
+          .id;
+      final editBlocked = await ChatService.instance.editMessage(
+        messageId: msgId,
+        senderId: 'user@bserve.id',
+        newText: 'Transfer ke OVO 0812345678',
+      );
+      expect(editBlocked, isNotNull);
+
+      final editOk = await ChatService.instance.editMessage(
+        messageId: msgId,
+        senderId: 'user@bserve.id',
+        newText: 'Halo kak, apakah paket Standard tersedia?',
+      );
+      expect(editOk, isNull);
+      expect(
+        ChatService.instance
+            .messagesInRoom('user@bserve.id', 'penjual@bserve.id')
+            .first
+            .isEdited,
+        isTrue,
+      );
+
+      await ChatService.instance.deleteMessage(
+        messageId: msgId,
+        senderId: 'user@bserve.id',
+      );
+      expect(
+        ChatService.instance
+            .messagesInRoom('user@bserve.id', 'penjual@bserve.id'),
+        isEmpty,
+      );
     });
   });
 }

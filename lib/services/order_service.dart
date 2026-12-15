@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/order_model.dart';
 import 'auth_service.dart';
+import 'firestore_sync.dart';
+import 'notification_service.dart';
 
 /// Mengelola seluruh pesanan di aplikasi (Pembeli, Penjual, dan Admin).
 class OrderService extends ChangeNotifier {
@@ -18,33 +20,33 @@ class OrderService extends ChangeNotifier {
   List<OrderModel> get orders {
     if (_currentEmail == null) return const [];
     return List.unmodifiable(
-      _allOrders.where(
-        (o) => o.customerEmail.isEmpty || o.customerEmail == _currentEmail,
-      ),
+      _allOrders.where((o) => o.customerEmail == _currentEmail),
     );
   }
 
   /// Seluruh pesanan lintas pengguna (untuk Admin).
   List<OrderModel> get allOrders => List.unmodifiable(_allOrders);
 
-  /// Pesanan yang relevan untuk Penjual berdasarkan kategori/nama toko.
-  List<OrderModel> ordersForSeller({
-    required String category,
-    required String storeName,
-  }) {
+  /// Pesanan milik Penjual tertentu berdasarkan `sellerId` yang unik (tidak pernah tertukar).
+  List<OrderModel> ordersForSeller(String sellerId) {
+    if (sellerId.isEmpty) return const [];
     return List.unmodifiable(
-      _allOrders.where(
-        (o) => o.service == category || o.sellerName == storeName,
-      ),
+      _allOrders.where((o) => o.sellerId == sellerId),
     );
   }
 
   int get activeCount => orders
-      .where((o) => o.status == 'Menunggu' || o.status == 'Diproses')
+      .where((o) =>
+          o.status == 'Menunggu' ||
+          o.status == 'In Progress' ||
+          o.status == 'Diproses' ||
+          o.status == 'Waiting for Buyer Confirmation')
       .length;
 
-  int get totalPendingAdminCount =>
-      _allOrders.where((o) => o.status == 'Menunggu' || o.status == 'Diproses').length;
+  int get totalPendingAdminCount => _allOrders
+      .where((o) =>
+          o.paymentStatus == 'Menunggu Verifikasi' || o.status == 'Disputed')
+      .length;
 
   Future<void> load() async {
     _currentEmail = await AuthService.instance.currentEmail();
@@ -99,6 +101,7 @@ class OrderService extends ChangeNotifier {
 
     final enriched = OrderModel(
       id: order.id,
+      serviceId: order.serviceId,
       service: order.service,
       package: order.package,
       note: order.note,
@@ -111,13 +114,27 @@ class OrderService extends ChangeNotifier {
       customerName: order.customerName.isNotEmpty
           ? order.customerName
           : (profile?['name'] ?? 'Pengguna'),
+      sellerId: order.sellerId,
       sellerName: order.sellerName,
       paymentMethod: order.paymentMethod,
       paymentStatus: order.paymentStatus,
+      createdAt: order.createdAt.isNotEmpty
+          ? order.createdAt
+          : DateTime.now().toIso8601String(),
     );
 
     _allOrders.insert(0, enriched);
     await _save();
+
+    if (enriched.customerEmail.isNotEmpty) {
+      await NotificationService.instance.push(
+        userId: enriched.customerEmail,
+        title: 'Pesanan Berhasil Dibuat',
+        message: 'Pesanan ${enriched.service} (#${enriched.id}) menunggu pembayaran.',
+        type: 'order',
+        relatedId: enriched.id,
+      );
+    }
     return enriched;
   }
 
@@ -143,40 +160,161 @@ class OrderService extends ChangeNotifier {
   /// Admin memverifikasi pembayaran menjadi Lunas, mengambil komisi platform 10%,
   /// dan meneruskan pesanan ke Seller dengan dana ditahan sementara (Escrow).
   Future<void> verifyPayment(String orderId) async {
+    OrderModel? updated;
     _allOrders = _allOrders.map((o) {
       if (o.id != orderId) return o;
       final fee = (o.total * adminFeeRate).round();
       final netSeller = o.total - fee;
-      return o.copyWith(
+      updated = o.copyWith(
         paymentStatus: 'Lunas',
         adminFee: fee,
         sellerAmount: netSeller,
         payoutStatus: 'Ditahan Admin',
       );
+      return updated!;
     }).toList();
     await _save();
+
+    if (updated != null) {
+      await NotificationService.instance.push(
+        userId: updated!.customerEmail,
+        title: 'Pembayaran Berhasil Diverifikasi',
+        message: 'Pembayaran pesanan #${updated!.id} telah Lunas.',
+        type: 'payment',
+        relatedId: updated!.id,
+      );
+      if (updated!.sellerId.isNotEmpty) {
+        await NotificationService.instance.push(
+          userId: updated!.sellerId,
+          title: 'Pesanan Baru Siap Dikerjakan',
+          message: 'Pesanan #${updated!.id} (${updated!.service}) telah dibayar.',
+          type: 'order',
+          relatedId: updated!.id,
+        );
+      }
+    }
   }
 
-  /// Seller mulai mengerjakan pesanan yang pembayarannya sudah diverifikasi Lunas oleh Admin.
+  /// Seller mulai mengerjakan pesanan yang pembayarannya sudah Lunas.
   Future<void> startOrderBySeller(String orderId) async {
+    OrderModel? updated;
     _allOrders = _allOrders.map((o) {
       if (o.id != orderId || o.paymentStatus != 'Lunas') return o;
-      return o.copyWith(status: 'Diproses');
+      updated = o.copyWith(status: 'In Progress');
+      return updated!;
     }).toList();
     await _save();
+
+    if (updated != null) {
+      await NotificationService.instance.push(
+        userId: updated!.customerEmail,
+        title: 'Seller Mulai Bekerja',
+        message: '${updated!.sellerName} sedang mengerjakan pesanan #${updated!.id}.',
+        type: 'order',
+        relatedId: updated!.id,
+      );
+    }
   }
 
-  /// Seller menyelesaikan pekerjaan -> status menjadi Selesai & dana otomatis cair ke Seller.
-  Future<void> completeOrderBySeller(String orderId) async {
+  /// Seller mengirimkan hasil pekerjaan -> status menjadi Waiting for Buyer Confirmation.
+  Future<void> deliverWorkBySeller({
+    required String orderId,
+    required String deliveryNote,
+  }) async {
+    OrderModel? updated;
+    _allOrders = _allOrders.map((o) {
+      if (o.id != orderId) return o;
+      updated = o.copyWith(
+        status: 'Waiting for Buyer Confirmation',
+        deliveryNote: deliveryNote.trim(),
+      );
+      return updated!;
+    }).toList();
+    await _save();
+
+    if (updated != null) {
+      await NotificationService.instance.push(
+        userId: updated!.customerEmail,
+        title: 'Hasil Pekerjaan Dikirim',
+        message:
+            'Pesanan #${updated!.id} menunggu konfirmasi Anda.',
+        type: 'order',
+        relatedId: updated!.id,
+      );
+    }
+  }
+
+  /// Buyer mengonfirmasi pekerjaan selesai -> dana langsung masuk Saldo Tersedia Seller
+  /// dan masa perlindungan buyer 3 x 24 jam dimulai.
+  Future<void> confirmCompletedByBuyer(String orderId) async {
+    OrderModel? updated;
     _allOrders = _allOrders.map((o) {
       if (o.id != orderId) return o;
       final fee = o.adminFee > 0 ? o.adminFee : (o.total * adminFeeRate).round();
       final netSeller = o.sellerAmount > 0 ? o.sellerAmount : (o.total - fee);
-      return o.copyWith(
+      updated = o.copyWith(
         status: 'Selesai',
         adminFee: fee,
         sellerAmount: netSeller,
-        payoutStatus: 'Cair ke Seller',
+        payoutStatus: 'Tersedia',
+        confirmedAt: DateTime.now().toIso8601String(),
+      );
+      return updated!;
+    }).toList();
+    await _save();
+
+    if (updated != null) {
+      await NotificationService.instance.push(
+        userId: updated!.customerEmail,
+        title: 'Konfirmasi Pekerjaan Berhasil',
+        message: 'Pesanan #${updated!.id} selesai. Anda dapat memberi rating.',
+        type: 'order',
+        relatedId: updated!.id,
+      );
+      if (updated!.sellerId.isNotEmpty) {
+        await NotificationService.instance.push(
+          userId: updated!.sellerId,
+          title: 'Dana Tersedia',
+          message:
+              'Pembeli mengonfirmasi #${updated!.id}. Dana Rp ${updated!.sellerAmount} siap dicairkan.',
+          type: 'payment',
+          relatedId: updated!.id,
+        );
+      }
+    }
+  }
+
+  Future<void> freezeOrderForDispute(String orderId) async {
+    _allOrders = _allOrders.map((o) {
+      if (o.id != orderId) return o;
+      if (o.payoutStatus == 'Paid Out') return o;
+      return o.copyWith(status: 'Disputed', payoutStatus: 'Dibekukan');
+    }).toList();
+    await _save();
+  }
+
+  Future<void> applyDisputeResolution({
+    required String orderId,
+    required String resolution,
+    required bool rejected,
+  }) async {
+    _allOrders = _allOrders.map((o) {
+      if (o.id != orderId) return o;
+      if (rejected || resolution == 'Ditolak') {
+        return o.copyWith(
+          status: 'Selesai',
+          payoutStatus: o.payoutStatus == 'Paid Out' ? 'Paid Out' : 'Tersedia',
+        );
+      }
+      if (resolution == 'Refund Penuh') {
+        return o.copyWith(status: 'Dibatalkan', payoutStatus: 'Belum Masuk');
+      }
+      if (resolution == 'Perbaikan Pekerjaan') {
+        return o.copyWith(status: 'In Progress', payoutStatus: 'Ditahan Admin');
+      }
+      return o.copyWith(
+        status: 'Selesai',
+        payoutStatus: o.payoutStatus == 'Paid Out' ? 'Paid Out' : 'Tersedia',
       );
     }).toList();
     await _save();
@@ -199,7 +337,8 @@ class OrderService extends ChangeNotifier {
     _allOrders = [
       const OrderModel(
         id: '1700001',
-        service: 'Desain Grafis',
+        serviceId: 'srv-1',
+        service: 'Desain Logo Minimalis',
         package: 'Standard',
         note: 'Desain logo kopi kekinian warna cokelat dan krem.',
         deadline: '15/12/2026',
@@ -207,20 +346,23 @@ class OrderService extends ChangeNotifier {
         status: 'Menunggu',
         customerEmail: AuthService.buyerDemoEmail,
         customerName: 'Siti Pembeli',
+        sellerId: AuthService.sellerDemoEmail,
         sellerName: 'Raka Creative Studio',
         paymentMethod: 'QRIS',
         paymentStatus: 'Menunggu Verifikasi',
       ),
       const OrderModel(
         id: '1700002',
-        service: 'Buat Web',
+        serviceId: 'srv-2',
+        service: 'Website Profil UMKM',
         package: 'Basic',
         note: 'Landing page toko kue dengan katalog produk.',
         deadline: '20/12/2026',
         total: 300000,
-        status: 'Diproses',
+        status: 'In Progress',
         customerEmail: AuthService.buyerDemoEmail,
         customerName: 'Siti Pembeli',
+        sellerId: AuthService.sellerDemoEmail,
         sellerName: 'Raka Creative Studio',
         paymentMethod: 'BCA VA',
         paymentStatus: 'Lunas',
@@ -243,6 +385,9 @@ class OrderService extends ChangeNotifier {
       _allOrdersKey,
       jsonEncode(_allOrders.map((o) => o.toJson()).toList()),
     );
+    for (final o in _allOrders) {
+      await FirestoreSync.instance.setDoc('orders', o.id, o.toJson());
+    }
     notifyListeners();
   }
 }

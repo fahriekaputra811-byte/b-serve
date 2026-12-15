@@ -10,11 +10,15 @@ import '../payment/payment_screen.dart';
 /// Halaman form pemesanan jasa.
 class OrderFormScreen extends StatefulWidget {
   final ServiceCategory category;
+  final String serviceId;
+  final String sellerId;
   final String sellerName;
 
   const OrderFormScreen({
     super.key,
     required this.category,
+    this.serviceId = '',
+    this.sellerId = '',
     this.sellerName = 'B-serve Official',
   });
   @override
@@ -66,11 +70,13 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
     try {
       final created = await OrderService.instance.add(OrderModel(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
+        serviceId: widget.serviceId,
         service: widget.category.name,
         package: _package,
         note: _note.text.trim(),
         deadline: Formatters.date(_deadline!),
         total: _total,
+        sellerId: widget.sellerId,
         sellerName: widget.sellerName,
       ));
       if (!mounted) return;

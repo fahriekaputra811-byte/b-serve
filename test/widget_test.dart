@@ -4,11 +4,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:bserve/features/admin/admin_screen.dart';
 import 'package:bserve/features/auth/login_screen.dart';
+import 'package:bserve/features/home/category_services_screen.dart';
+import 'package:bserve/features/home/explore_people_screen.dart';
+import 'package:bserve/features/home/home_screen.dart';
 import 'package:bserve/features/home/home_tab.dart';
+import 'package:bserve/features/notification/notification_screen.dart';
 import 'package:bserve/features/order/order_form_screen.dart';
 import 'package:bserve/features/order/order_screen.dart';
 import 'package:bserve/features/payment/payment_screen.dart';
 import 'package:bserve/features/profile/profile_screen.dart';
+import 'package:bserve/features/seller/seller_profile_screen.dart';
 import 'package:bserve/features/seller/seller_register_screen.dart';
 import 'package:bserve/features/seller/seller_screen.dart';
 import 'package:bserve/main.dart';
@@ -16,13 +21,14 @@ import 'package:bserve/models/order_model.dart';
 import 'package:bserve/models/service_category.dart';
 import 'package:bserve/services/auth_service.dart';
 import 'package:bserve/services/order_service.dart';
+import 'package:bserve/services/seller_service_repo.dart';
 
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('BServeApp renders SplashScreen and navigates to LoginScreen',
+  testWidgets('BServeApp renders SplashScreen and navigates to public HomeScreen',
       (WidgetTester tester) async {
     await tester.pumpWidget(const BServeApp());
 
@@ -35,7 +41,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
 
-    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.byType(HomeTab), findsOneWidget);
     expect(find.text('Login'), findsOneWidget);
   });
 
@@ -138,7 +144,8 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: AdminScreen()));
     await tester.pumpAndSettle();
     expect(find.text('Admin Panel • B-serve'), findsOneWidget);
-    expect(find.text('Kelola Pesanan'), findsOneWidget);
+    expect(find.text('Pencairan'), findsOneWidget);
+    expect(find.text('Komplain'), findsOneWidget);
 
     await AuthService.instance
         .login(AuthService.sellerDemoEmail, 'penjual123');
@@ -163,6 +170,8 @@ void main() {
 
     await tester.tap(find.text('Emerald'));
     await tester.pump();
+    await tester.ensureVisible(find.text('Simpan Perubahan'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Simpan Perubahan'));
     await tester.pumpAndSettle();
 
@@ -185,11 +194,14 @@ void main() {
     await OrderService.instance.load();
     await OrderService.instance.add(const OrderModel(
       id: 'escrow-ui-1',
+      serviceId: 'srv-1',
       service: 'Desain Grafis',
       package: 'Standard',
       note: 'Logo brand kopi',
       deadline: '30/12/2026',
       total: 100000,
+      sellerId: AuthService.sellerDemoEmail,
+      sellerName: 'Raka Creative Studio',
     ));
     await OrderService.instance.submitPayment(
       orderId: 'escrow-ui-1',
@@ -201,7 +213,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: AdminScreen()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Kelola Pesanan'));
+    await tester.tap(find.text('Pesanan'));
     await tester.pumpAndSettle();
 
     expect(find.text('Verifikasi Lunas & Teruskan ke Seller'), findsOneWidget);
@@ -212,7 +224,7 @@ void main() {
     expect(OrderService.instance.allOrders.first.adminFee, 10000);
     expect(OrderService.instance.allOrders.first.sellerAmount, 90000);
 
-    // 2. Seller processes and completes order -> auto payout
+    // 2. Seller processes and delivers work -> Buyer confirms -> Tersedia
     await AuthService.instance.login(AuthService.sellerDemoEmail, 'penjual123');
     await tester.pumpWidget(const MaterialApp(home: SellerScreen()));
     await tester.pumpAndSettle();
@@ -224,12 +236,83 @@ void main() {
     await tester.tap(find.text('Proses / Kerjakan'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Selesaikan & Cairkan Dana'), findsOneWidget);
-    await tester.tap(find.text('Selesaikan & Cairkan Dana'));
+    expect(find.text('Kirim Hasil Pekerjaan'), findsOneWidget);
+  });
+
+  testWidgets('CategoryServicesScreen filters and sorts services by category',
+      (WidgetTester tester) async {
+    await SellerServiceRepo.instance.load();
+    await tester.pumpWidget(
+      MaterialApp(home: CategoryServicesScreen(category: ServiceCategory.all[0])),
+    );
     await tester.pumpAndSettle();
 
-    final doneOrder = OrderService.instance.allOrders.first;
-    expect(doneOrder.status, 'Selesai');
-    expect(doneOrder.payoutStatus, 'Cair ke Seller');
+    expect(find.text('Desain Grafis'), findsWidgets);
+    expect(find.text('Desain Logo Minimalis'), findsOneWidget);
+    expect(find.text('Termurah'), findsOneWidget);
+  });
+
+  testWidgets('SellerProfileScreen renders product grid with Ikuti & Chat',
+      (WidgetTester tester) async {
+    await AuthService.instance.login(AuthService.buyerDemoEmail, 'user123');
+    await SellerServiceRepo.instance.load();
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SellerProfileScreen(sellerEmail: AuthService.sellerDemoEmail),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Raka Creative Studio'), findsWidgets);
+    expect(find.text('Pengikut'), findsOneWidget);
+    expect(find.text('Ikuti'), findsOneWidget);
+    expect(find.text('Chat'), findsOneWidget);
+  });
+
+  testWidgets('HomeScreen opens Facebook-style hamburger drawer and Notification opens PaymentScreen',
+      (WidgetTester tester) async {
+    await AuthService.instance.login(AuthService.buyerDemoEmail, 'user123');
+    await OrderService.instance.load();
+    await OrderService.instance.add(const OrderModel(
+      id: 'notif-pay-1',
+      serviceId: 'srv-1',
+      service: 'Desain Grafis',
+      package: 'Basic',
+      note: 'Logo',
+      deadline: '30/12/2026',
+      total: 25000,
+      sellerId: AuthService.sellerDemoEmail,
+      sellerName: 'Raka Creative Studio',
+    ));
+
+    await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    expect(find.text('Beranda Marketplace'), findsOneWidget);
+    expect(find.text('Pesan / Chat Penjual'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: NotificationScreen())));
+    await tester.pumpAndSettle();
+    expect(find.text('Pesanan Berhasil Dibuat'), findsWidgets);
+
+    await tester.tap(find.text('Pesanan Berhasil Dibuat').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(PaymentScreen), findsOneWidget);
+  });
+
+  testWidgets('ExplorePeopleScreen searches and filters stores & sellers directly',
+      (WidgetTester tester) async {
+    await AuthService.instance.ensureDemoAccounts();
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ExplorePeopleScreen())));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cari Toko & Orang'), findsOneWidget);
+    expect(find.text('Raka Creative Studio'), findsOneWidget);
+
+    await tester.tap(find.text('Verified'));
+    await tester.pump();
+    expect(find.text('Raka Creative Studio'), findsOneWidget);
   });
 }

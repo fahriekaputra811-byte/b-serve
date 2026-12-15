@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/routes/app_routes.dart';
+import '../../core/utils/image_helper.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/app_text_field.dart';
+import '../../core/widgets/cover_video_player.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../services/auth_service.dart';
 import '../../services/order_service.dart';
+import '../chat/chat_list_screen.dart';
 import '../seller/seller_register_screen.dart';
 
 /// Tab "Profil" dengan latar belakang profil (cover) yang dapat diganti,
@@ -102,6 +105,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
 
     if (saved == true && mounted) {
+      await _loadProfile();
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Profil & tampilan berhasil diperbarui')),
       );
@@ -198,6 +203,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     child: Stack(
                       children: [
+                        if ((p['coverVideoUrl'] ?? '').isNotEmpty)
+                          Positioned.fill(
+                            child: GestureDetector(
+                              onTap: () => ImageHelper.showVideoPreview(
+                                context,
+                                videoSource: p['coverVideoUrl'],
+                                title: 'Video Cover Profil',
+                              ),
+                              child: ClipRRect(
+                                borderRadius: const BorderRadius.vertical(
+                                  bottom: Radius.circular(28),
+                                ),
+                                child: CoverVideoPlayer(
+                                  videoSource: p['coverVideoUrl']!,
+                                  fallback: const SizedBox.shrink(),
+                                ),
+                              ),
+                            ),
+                          )
+                        else if ((p['coverImageBase64'] ?? '').isNotEmpty)
+                          Positioned.fill(
+                            child: GestureDetector(
+                              onTap: () => ImageHelper.showPreview(
+                                context,
+                                imageData: p['coverImageBase64'],
+                                title: 'Cover Profil',
+                              ),
+                              child: ClipRRect(
+                                borderRadius: const BorderRadius.vertical(
+                                  bottom: Radius.circular(28),
+                                ),
+                                child: ImageHelper.buildImageOrFallback(
+                                  base64Data: p['coverImageBase64'],
+                                  fallback: const SizedBox.shrink(),
+                                ),
+                              ),
+                            ),
+                          ),
                         Positioned(
                           right: -24,
                           top: -20,
@@ -254,15 +297,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           color: Colors.white,
                           shape: BoxShape.circle,
                         ),
-                        child: CircleAvatar(
-                          radius: 44,
-                          backgroundColor: _avatarColors[avatarIdx],
-                          child: Text(
-                            displayName[0].toUpperCase(),
-                            style: const TextStyle(
-                              fontSize: 36,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
+                        child: GestureDetector(
+                          onTap: () => ImageHelper.showPreview(
+                            context,
+                            imageData: p['profileImageBase64'],
+                            title: 'Foto Profil',
+                          ),
+                          child: ClipOval(
+                            child: ImageHelper.buildImageOrFallback(
+                              base64Data: p['profileImageBase64'],
+                              width: 88,
+                              height: 88,
+                              fallback: CircleAvatar(
+                                radius: 44,
+                                backgroundColor: _avatarColors[avatarIdx],
+                                child: Text(
+                                  displayName[0].toUpperCase(),
+                                  style: const TextStyle(
+                                    fontSize: 36,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -312,6 +369,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     title: Text(p['phone']!.isEmpty ? '-' : p['phone']!),
                   ),
                   const Divider(),
+                  ListTile(
+                    leading: const Icon(Icons.chat_bubble_outline, color: AppColors.primary),
+                    title: const Text('Pesan / Chat Penjual'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const ChatListScreen()),
+                    ),
+                  ),
                   ListTile(
                     leading: const Icon(Icons.storefront, color: Colors.teal),
                     title: const Text('Daftar Jadi Penjual'),
@@ -403,6 +469,13 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
   late final TextEditingController _bioCtrl;
   late int _selectedCover;
   late int _selectedAvatar;
+  String? _profileImgBase64;
+  String? _coverImgBase64;
+  String? _coverVideoUrl;
+  bool _removeProfileImg = false;
+  bool _removeCoverImg = false;
+  bool _removeCoverVideo = false;
+  bool _pickingImage = false;
   String? _errorMsg;
   bool _saving = false;
 
@@ -418,6 +491,12 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
         .clamp(0, widget.coverGradients.length - 1);
     _selectedAvatar = (int.tryParse(widget.current['avatarIndex'] ?? '0') ?? 0)
         .clamp(0, widget.avatarColors.length - 1);
+    final existingProfile = widget.current['profileImageBase64'] ?? '';
+    final existingCover = widget.current['coverImageBase64'] ?? '';
+    final existingVideo = widget.current['coverVideoUrl'] ?? '';
+    _profileImgBase64 = existingProfile.isNotEmpty ? existingProfile : null;
+    _coverImgBase64 = existingCover.isNotEmpty ? existingCover : null;
+    _coverVideoUrl = existingVideo.isNotEmpty ? existingVideo : null;
   }
 
   @override
@@ -440,6 +519,12 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
       bio: _bioCtrl.text,
       coverIndex: _selectedCover,
       avatarIndex: _selectedAvatar,
+      profileImageBase64: _profileImgBase64,
+      coverImageBase64: _coverImgBase64,
+      coverVideoUrl: _coverVideoUrl,
+      removeProfileImage: _removeProfileImg,
+      removeCoverImage: _removeCoverImg,
+      removeCoverVideo: _removeCoverVideo,
     );
     if (!mounted) return;
     if (err != null) {
@@ -558,6 +643,156 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                     ),
                   );
                 }),
+              ),
+              const SizedBox(height: 14),
+              if (_pickingImage)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: LinearProgressIndicator(),
+                ),
+              if (_profileImgBase64 != null || _coverImgBase64 != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    children: [
+                      if (_profileImgBase64 != null)
+                        ClipOval(
+                          child: ImageHelper.buildImageOrFallback(
+                            base64Data: _profileImgBase64,
+                            width: 44,
+                            height: 44,
+                            fallback: const SizedBox.shrink(),
+                          ),
+                        ),
+                      if (_profileImgBase64 != null && _coverImgBase64 != null)
+                        const SizedBox(width: 10),
+                      if (_coverImgBase64 != null)
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: ImageHelper.buildImageOrFallback(
+                              base64Data: _coverImgBase64,
+                              height: 44,
+                              fallback: const SizedBox.shrink(),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _pickingImage
+                          ? null
+                          : () async {
+                              setState(() => _pickingImage = true);
+                              final res = await ImageHelper.pickFromGallery();
+                              if (!mounted) return;
+                              setState(() => _pickingImage = false);
+                              if (res.error != null) {
+                                setState(() => _errorMsg = res.error);
+                                return;
+                              }
+                              if (res.base64Data != null) {
+                                setState(() {
+                                  _profileImgBase64 = res.base64Data;
+                                  _removeProfileImg = false;
+                                  _errorMsg = null;
+                                });
+                              }
+                            },
+                      icon: const Icon(Icons.photo_camera, size: 18),
+                      label: Text(_profileImgBase64 == null ? 'Foto Profil' : 'Ganti Foto'),
+                    ),
+                  ),
+                  if (_profileImgBase64 != null)
+                    IconButton(
+                      tooltip: 'Hapus Foto Profil',
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      onPressed: () => setState(() {
+                        _profileImgBase64 = null;
+                        _removeProfileImg = true;
+                      }),
+                    ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _pickingImage
+                          ? null
+                          : () async {
+                              setState(() => _pickingImage = true);
+                              final res = await ImageHelper.pickFromGallery();
+                              if (!mounted) return;
+                              setState(() => _pickingImage = false);
+                              if (res.error != null) {
+                                setState(() => _errorMsg = res.error);
+                                return;
+                              }
+                              if (res.base64Data != null) {
+                                setState(() {
+                                  _coverImgBase64 = res.base64Data;
+                                  _removeCoverImg = false;
+                                  _errorMsg = null;
+                                });
+                              }
+                            },
+                      icon: const Icon(Icons.wallpaper, size: 18),
+                      label: Text(_coverImgBase64 == null ? 'Foto Cover' : 'Ganti Cover'),
+                    ),
+                  ),
+                  if (_coverImgBase64 != null)
+                    IconButton(
+                      tooltip: 'Hapus Cover',
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      onPressed: () => setState(() {
+                        _coverImgBase64 = null;
+                        _removeCoverImg = true;
+                      }),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _pickingImage
+                          ? null
+                          : () async {
+                              setState(() => _pickingImage = true);
+                              final res = await ImageHelper.pickVideoFromGallery();
+                              if (!mounted) return;
+                              setState(() => _pickingImage = false);
+                              if (res.error != null) {
+                                setState(() => _errorMsg = res.error);
+                                return;
+                              }
+                              if (res.base64Data != null) {
+                                setState(() {
+                                  _coverVideoUrl = res.base64Data;
+                                  _removeCoverVideo = false;
+                                  _errorMsg = null;
+                                });
+                              }
+                            },
+                      icon: const Icon(Icons.videocam, size: 18),
+                      label: Text(_coverVideoUrl == null
+                          ? 'Video Cover (Maks 10 detik)'
+                          : 'Video Cover Terpasang ✓'),
+                    ),
+                  ),
+                  if (_coverVideoUrl != null)
+                    IconButton(
+                      tooltip: 'Hapus Video Cover',
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      onPressed: () => setState(() {
+                        _coverVideoUrl = null;
+                        _removeCoverVideo = true;
+                      }),
+                    ),
+                ],
               ),
               const SizedBox(height: 16),
               AppTextField(

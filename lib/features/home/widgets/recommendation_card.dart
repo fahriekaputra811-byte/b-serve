@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/utils/image_helper.dart';
 
 class RecommendationCard extends StatelessWidget {
   final String imagePath;
+  final String? imageBase64;
   final String title;
   final String price;
   final String rating;
@@ -11,6 +13,7 @@ class RecommendationCard extends StatelessWidget {
   const RecommendationCard({
     super.key,
     this.imagePath = 'flutter_assets/images/logo.jpeg',
+    this.imageBase64,
     this.title = 'Desain Logo Minimalis',
     this.price = 'Mulai dari Rp 25.000',
     this.rating = '⭐ 4.9 (50)',
@@ -40,24 +43,29 @@ class RecommendationCard extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: Image.asset(
-                imagePath,
+              child: ImageHelper.buildImageOrFallback(
+                base64Data: imageBase64,
                 width: 60,
                 height: 60,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) {
-                  return Container(
-                    width: 60,
-                    height: 60,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [AppColors.primary, AppColors.accent],
+                fallback: Image.asset(
+                  imagePath,
+                  width: 60,
+                  height: 60,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) {
+                    return Container(
+                      width: 60,
+                      height: 60,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [AppColors.primary, AppColors.accent],
+                        ),
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(Icons.auto_awesome, color: Colors.white, size: 26),
-                  );
-                },
+                      child: const Icon(Icons.auto_awesome, color: Colors.white, size: 26),
+                    );
+                  },
+                ),
               ),
             ),
             const SizedBox(width: 12),

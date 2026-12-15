@@ -113,6 +113,19 @@ class _PaymentScreenState extends State<PaymentScreen> {
   String _selectedId = 'QRIS';
   bool _submitting = false;
 
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.order.paymentMethod;
+    for (final opt in _options) {
+      if (opt.id == existing) {
+        _selectedCategory = opt.category;
+        _selectedId = opt.id;
+        break;
+      }
+    }
+  }
+
   _PaymentOption get _selectedOption =>
       _options.firstWhere((o) => o.id == _selectedId, orElse: () => _options.first);
 

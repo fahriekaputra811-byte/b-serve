@@ -41,46 +41,48 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyCC5uQ_uWsEmru_wlFi_Adm9TaR8klsjqs',
-    appId: '1:741012109673:web:189f1efc05dee260b0a5f8',
-    messagingSenderId: '741012109673',
-    projectId: 'bserve-app-2026',
-    authDomain: 'bserve-app-2026.firebaseapp.com',
-    storageBucket: 'bserve-app-2026.firebasestorage.app',
+    apiKey: 'AIzaSyCuqva6nCE62nYf5r9zrWgmZ_jYAeatG2w',
+    appId: '1:921681956133:web:2aea04ee2be5459db35ecc',
+    messagingSenderId: '921681956133',
+    projectId: 'b-serve-app2026',
+    authDomain: 'b-serve-app2026.firebaseapp.com',
+    storageBucket: 'b-serve-app2026.firebasestorage.app',
+    measurementId: 'G-ZVBZH576KJ',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyC1yuKUQ_-7G9WIqEQJKg2ljU85j_kRylQ',
-    appId: '1:741012109673:android:d68d46269a850f56b0a5f8',
-    messagingSenderId: '741012109673',
-    projectId: 'bserve-app-2026',
-    storageBucket: 'bserve-app-2026.firebasestorage.app',
+    apiKey: 'AIzaSyAgDU9LFr4Y8ezojJlOGGTSge-KQcDcF8s',
+    appId: '1:921681956133:android:fe1bb0e56424ef40b35ecc',
+    messagingSenderId: '921681956133',
+    projectId: 'b-serve-app2026',
+    storageBucket: 'b-serve-app2026.firebasestorage.app',
   );
-
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyA_rPrQ4mJbhfJMLOSQZyw8XOL3CoF4IOA',
-    appId: '1:741012109673:ios:5f0457dd12430664b0a5f8',
-    messagingSenderId: '741012109673',
-    projectId: 'bserve-app-2026',
-    storageBucket: 'bserve-app-2026.firebasestorage.app',
+    apiKey: 'AIzaSyCtUv-ojIDqWKNmVlc0FITe1VKmWnQClkk',
+    appId: '1:921681956133:ios:6dbb6fac9e39efb9b35ecc',
+    messagingSenderId: '921681956133',
+    projectId: 'b-serve-app2026',
+    storageBucket: 'b-serve-app2026.firebasestorage.app',
+    iosClientId: '921681956133-ak285cs1kiig51jsoff2jpustnpnb8ha.apps.googleusercontent.com',
     iosBundleId: 'com.example.bserve',
   );
-
   static const FirebaseOptions macos = FirebaseOptions(
-    apiKey: 'AIzaSyA_rPrQ4mJbhfJMLOSQZyw8XOL3CoF4IOA',
-    appId: '1:741012109673:ios:5f0457dd12430664b0a5f8',
-    messagingSenderId: '741012109673',
-    projectId: 'bserve-app-2026',
-    storageBucket: 'bserve-app-2026.firebasestorage.app',
+    apiKey: 'AIzaSyCtUv-ojIDqWKNmVlc0FITe1VKmWnQClkk',
+    appId: '1:921681956133:ios:6dbb6fac9e39efb9b35ecc',
+    messagingSenderId: '921681956133',
+    projectId: 'b-serve-app2026',
+    storageBucket: 'b-serve-app2026.firebasestorage.app',
+    iosClientId: '921681956133-ak285cs1kiig51jsoff2jpustnpnb8ha.apps.googleusercontent.com',
     iosBundleId: 'com.example.bserve',
   );
 
   static const FirebaseOptions windows = FirebaseOptions(
-    apiKey: 'AIzaSyCC5uQ_uWsEmru_wlFi_Adm9TaR8klsjqs',
-    appId: '1:741012109673:web:0445666cac9f57cab0a5f8',
-    messagingSenderId: '741012109673',
-    projectId: 'bserve-app-2026',
-    authDomain: 'bserve-app-2026.firebaseapp.com',
-    storageBucket: 'bserve-app-2026.firebasestorage.app',
+    apiKey: 'AIzaSyCuqva6nCE62nYf5r9zrWgmZ_jYAeatG2w',
+    appId: '1:921681956133:web:e62f08064de6c3cfb35ecc',
+    messagingSenderId: '921681956133',
+    projectId: 'b-serve-app2026',
+    authDomain: 'b-serve-app2026.firebaseapp.com',
+    storageBucket: 'b-serve-app2026.firebasestorage.app',
+    measurementId: 'G-89KT3YR57H',
   );
 }

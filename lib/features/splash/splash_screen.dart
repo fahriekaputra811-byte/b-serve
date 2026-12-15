@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/routes/app_routes.dart';
 import '../../services/auth_service.dart';
+import '../../services/dispute_service.dart';
+import '../../services/notification_service.dart';
 import '../../services/order_service.dart';
+import '../../services/review_service.dart';
 import '../../services/seller_service_repo.dart';
+import '../../services/withdrawal_service.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -35,6 +39,10 @@ class _SplashScreenState extends State<SplashScreen>
     await AuthService.instance.ensureDemoAccounts();
     await OrderService.instance.seedDemoOrdersIfEmpty();
     await SellerServiceRepo.instance.load();
+    await ReviewService.instance.load();
+    await DisputeService.instance.load();
+    await WithdrawalService.instance.load();
+    await NotificationService.instance.load();
 
     final profile = await AuthService.instance.currentProfile();
 
@@ -42,8 +50,9 @@ class _SplashScreenState extends State<SplashScreen>
 
     if (!mounted) return;
 
+    // Halaman awal langsung membuka Home publik meskipun belum login.
     if (profile == null) {
-      Navigator.pushReplacementNamed(context, AppRoutes.login);
+      Navigator.pushReplacementNamed(context, AppRoutes.home);
       return;
     }
 

@@ -1,26 +1,36 @@
 {
   "project_info": {
-    "project_number": "741012109673",
-    "project_id": "bserve-app-2026",
-    "storage_bucket": "bserve-app-2026.firebasestorage.app"
+    "project_number": "921681956133",
+    "project_id": "b-serve-app2026",
+    "storage_bucket": "b-serve-app2026.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:741012109673:android:d68d46269a850f56b0a5f8",
+        "mobilesdk_app_id": "1:921681956133:android:fe1bb0e56424ef40b35ecc",
         "android_client_info": {
           "package_name": "com.example.bserve"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "921681956133-e91kfdo9ati40a5847kl0p9l26dtrn50.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
-          "current_key": "AIzaSyC1yuKUQ_-7G9WIqEQJKg2ljU85j_kRylQ"
+          "current_key": "AIzaSyAgDU9LFr4Y8ezojJlOGGTSge-KQcDcF8s"
         }
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "921681956133-e91kfdo9ati40a5847kl0p9l26dtrn50.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

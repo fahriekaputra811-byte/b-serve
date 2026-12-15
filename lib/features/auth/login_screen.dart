@@ -7,7 +7,8 @@ import '../../core/widgets/primary_button.dart';
 import '../../services/auth_service.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final bool returnToPrevious;
+  const LoginScreen({super.key, this.returnToPrevious = false});
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -17,6 +18,25 @@ class _LoginScreenState extends State<LoginScreen> {
   final _id = TextEditingController();
   final _pass = TextEditingController();
   bool _loading = false;
+  bool _rememberMe = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRemembered();
+  }
+
+  Future<void> _loadRemembered() async {
+    final enabled = await AuthService.instance.isRememberMeEnabled();
+    final email = await AuthService.instance.rememberedEmail();
+    if (!mounted) return;
+    setState(() {
+      _rememberMe = enabled;
+      if (email != null && email.isNotEmpty) {
+        _id.text = email;
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -26,8 +46,13 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _navigateByRole() async {
+    await AuthService.instance.setRememberMe(_rememberMe, _id.text);
     final role = await AuthService.instance.currentRole();
     if (!mounted) return;
+    if (widget.returnToPrevious && role == 'buyer') {
+      Navigator.pop(context, true);
+      return;
+    }
     final route = switch (role) {
       'admin' => AppRoutes.admin,
       'seller' => AppRoutes.seller,
@@ -180,12 +205,25 @@ class _LoginScreenState extends State<LoginScreen> {
                   onFieldSubmitted: (_) => _submit(),
                   validator: Validators.password,
                 ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: _showResetPasswordDialog,
-                    child: const Text('Lupa Password?'),
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Checkbox(
+                          value: _rememberMe,
+                          activeColor: AppColors.primary,
+                          onChanged: (v) => setState(() => _rememberMe = v ?? false),
+                        ),
+                        const Text('Ingat Saya', style: TextStyle(fontSize: 13)),
+                      ],
+                    ),
+                    TextButton(
+                      onPressed: _showResetPasswordDialog,
+                      child: const Text('Lupa Password?'),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 4),
                 PrimaryButton(label: 'Login', onPressed: _submit, loading: _loading),

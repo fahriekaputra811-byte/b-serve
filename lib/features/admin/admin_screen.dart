@@ -2,9 +2,14 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/utils/formatters.dart';
+import '../../models/dispute_model.dart';
 import '../../models/order_model.dart';
+import '../../models/withdrawal_model.dart';
 import '../../services/auth_service.dart';
+import '../../services/dispute_service.dart';
+import '../../services/firestore_sync.dart';
 import '../../services/order_service.dart';
+import '../../services/withdrawal_service.dart';
 
 /// Dashboard khusus Admin untuk mengelola seluruh pesanan, verifikasi pembayaran,
 /// dan menyetujui pendaftaran penjual.
@@ -26,6 +31,8 @@ class _AdminScreenState extends State<AdminScreen> {
   void initState() {
     super.initState();
     OrderService.instance.load();
+    WithdrawalService.instance.load();
+    DisputeService.instance.load();
     _loadUsers();
     AuthService.instance.addListener(_loadUsers);
   }
@@ -76,10 +83,20 @@ class _AdminScreenState extends State<AdminScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: OrderService.instance,
+      listenable: Listenable.merge([
+        OrderService.instance,
+        WithdrawalService.instance,
+        DisputeService.instance,
+      ]),
       builder: (context, _) {
         final allOrders = OrderService.instance.allOrders;
         final pendingBadge = OrderService.instance.totalPendingAdminCount;
+        final pendingWd = WithdrawalService.instance.allWithdrawals
+            .where((w) => w.status == 'Requested' || w.status == 'Approved' || w.status == 'Processing')
+            .length;
+        final openDisputes = DisputeService.instance.allDisputes
+            .where((d) => d.status != 'Resolved' && d.status != 'Rejected')
+            .length;
 
         return Scaffold(
           backgroundColor: const Color(0xFFF6F6FB),
@@ -106,12 +123,15 @@ class _AdminScreenState extends State<AdminScreen> {
             children: [
               _buildOverviewTab(allOrders),
               _buildOrdersTab(allOrders),
+              _buildWithdrawalsTab(WithdrawalService.instance.allWithdrawals),
+              _buildDisputesTab(DisputeService.instance.allDisputes),
               _buildUsersTab(),
             ],
           ),
           bottomNavigationBar: BottomNavigationBar(
             currentIndex: _tab,
             onTap: (i) => setState(() => _tab = i),
+            type: BottomNavigationBarType.fixed,
             backgroundColor: AppColors.dark,
             selectedItemColor: Colors.white,
             unselectedItemColor: Colors.white60,
@@ -126,11 +146,27 @@ class _AdminScreenState extends State<AdminScreen> {
                   label: Text('$pendingBadge'),
                   child: const Icon(Icons.receipt_long),
                 ),
-                label: 'Kelola Pesanan',
+                label: 'Pesanan',
+              ),
+              BottomNavigationBarItem(
+                icon: Badge(
+                  isLabelVisible: pendingWd > 0,
+                  label: Text('$pendingWd'),
+                  child: const Icon(Icons.account_balance_wallet),
+                ),
+                label: 'Pencairan',
+              ),
+              BottomNavigationBarItem(
+                icon: Badge(
+                  isLabelVisible: openDisputes > 0,
+                  label: Text('$openDisputes'),
+                  child: const Icon(Icons.gavel),
+                ),
+                label: 'Komplain',
               ),
               const BottomNavigationBarItem(
                 icon: Icon(Icons.storefront),
-                label: 'Penjual & User',
+                label: 'Penjual',
               ),
             ],
           ),
@@ -193,6 +229,37 @@ class _AdminScreenState extends State<AdminScreen> {
               ),
             ],
           ),
+        ),
+        const SizedBox(height: 16),
+        FutureBuilder<({bool connected, String message})>(
+          future: FirestoreSync.instance.checkConnection(),
+          builder: (context, snap) {
+            final loading = snap.connectionState == ConnectionState.waiting;
+            final connected = snap.data?.connected ?? false;
+            final msg = loading
+                ? 'Memeriksa koneksi Cloud Firestore...'
+                : (snap.data?.message ?? 'Status tidak diketahui');
+            return Card(
+              child: ListTile(
+                leading: Icon(
+                  loading
+                      ? Icons.sync
+                      : (connected ? Icons.cloud_done : Icons.cloud_off),
+                  color: loading
+                      ? Colors.grey
+                      : (connected ? Colors.green : Colors.orange),
+                ),
+                title: const Text('Status Database (Cloud Firestore)',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                subtitle: Text(msg, style: const TextStyle(fontSize: 12)),
+                trailing: IconButton(
+                  tooltip: 'Cek Ulang',
+                  icon: const Icon(Icons.refresh),
+                  onPressed: () => setState(() {}),
+                ),
+              ),
+            );
+          },
         ),
         const SizedBox(height: 16),
         GridView.count(
@@ -392,6 +459,228 @@ class _AdminScreenState extends State<AdminScreen> {
     );
   }
 
+  Widget _buildWithdrawalsTab(List<WithdrawalModel> list) {
+    if (list.isEmpty) {
+      return const Center(child: Text('Belum ada pengajuan pencairan dana'));
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: list.length,
+      itemBuilder: (_, i) {
+        final w = list[i];
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(w.sellerName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                    Chip(label: Text(w.status)),
+                  ],
+                ),
+                Text('ID: #${w.id} • Nominal: ${Formatters.rupiah(w.amount)} (Net: ${Formatters.rupiah(w.netAmount)})'),
+                Text('Bank: ${w.bankName} • ${w.accountNumber} a.n. ${w.accountHolder}'),
+                if (w.transferProof.isNotEmpty)
+                  Text('Bukti Transfer: ${w.transferProof}',
+                      style: const TextStyle(color: Colors.green, fontSize: 12)),
+                if (w.rejectionReason.isNotEmpty)
+                  Text('Alasan Tolak: ${w.rejectionReason}',
+                      style: const TextStyle(color: Colors.red, fontSize: 12)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    if (w.status == 'Requested') ...[
+                      ElevatedButton(
+                        onPressed: () => WithdrawalService.instance.approve(w.id),
+                        child: const Text('Setujui'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () => _showRejectWdDialog(w.id),
+                        style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                        child: const Text('Tolak'),
+                      ),
+                    ],
+                    if (w.status == 'Approved')
+                      ElevatedButton(
+                        onPressed: () => WithdrawalService.instance.process(w.id),
+                        child: const Text('Proses Transfer'),
+                      ),
+                    if (w.status == 'Processing')
+                      ElevatedButton.icon(
+                        onPressed: () => _showMarkPaidDialog(w.id),
+                        icon: const Icon(Icons.check_circle, size: 16),
+                        label: const Text('Tandai Paid + Bukti'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.green,
+                          foregroundColor: Colors.white,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showRejectWdDialog(String id) async {
+    final ctrl = TextEditingController();
+    final reason = await showDialog<String?>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tolak Pencairan'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(hintText: 'Masukkan alasan penolakan...'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Tolak'),
+          ),
+        ],
+      ),
+    );
+    if (reason != null && reason.isNotEmpty) {
+      await WithdrawalService.instance.reject(id, reason);
+    }
+  }
+
+  Future<void> _showMarkPaidDialog(String id) async {
+    final ctrl = TextEditingController();
+    final proof = await showDialog<String?>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Catat Bukti Transfer'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(hintText: 'Nomor referensi / bukti transfer...'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Konfirmasi Paid'),
+          ),
+        ],
+      ),
+    );
+    if (proof != null && proof.isNotEmpty) {
+      await WithdrawalService.instance.markPaid(id, proof);
+    }
+  }
+
+  Widget _buildDisputesTab(List<DisputeModel> list) {
+    if (list.isEmpty) {
+      return const Center(child: Text('Tidak ada laporan komplain'));
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: list.length,
+      itemBuilder: (_, i) {
+        final d = list[i];
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Order #${d.orderId}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    Chip(label: Text(d.status)),
+                  ],
+                ),
+                Text('Buyer: ${d.buyerName} • Seller: ${d.sellerName}'),
+                Text('Alasan: ${d.reason}'),
+                Text('Detail: ${d.description}'),
+                if (d.sellerResponse.isNotEmpty)
+                  Text('Tanggapan Seller: ${d.sellerResponse}',
+                      style: const TextStyle(color: Colors.teal)),
+                if (d.resolution.isNotEmpty)
+                  Text('Keputusan: ${d.resolution}',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                if (d.status != 'Resolved' && d.status != 'Rejected') ...[
+                  const SizedBox(height: 8),
+                  ElevatedButton(
+                    onPressed: () => _showResolveDisputeDialog(d.id),
+                    child: const Text('Selesaikan Sengketa'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showResolveDisputeDialog(String disputeId) async {
+    const resolutions = [
+      'Laporan ditolak',
+      'Seller wajib memperbaiki pekerjaan',
+      'Refund sebagian',
+      'Refund penuh',
+      'Kesepakatan kedua pihak',
+    ];
+    String selected = resolutions.first;
+    final noteCtrl = TextEditingController();
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Putuskan Sengketa'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: selected,
+                isExpanded: true,
+                items: resolutions
+                    .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setS(() => selected = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: noteCtrl,
+                decoration: const InputDecoration(hintText: 'Catatan Admin...'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Simpan Keputusan'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) {
+      await DisputeService.instance.resolveByAdmin(
+        disputeId: disputeId,
+        resolution: selected,
+        adminNote: noteCtrl.text,
+        status: selected == 'Laporan ditolak' ? 'Rejected' : 'Resolved',
+      );
+    }
+  }
+
   Widget _buildUsersTab() {
     final sellers = _users.where((u) => u['role'] == 'seller').toList();
     final buyers = _users.where((u) => u['role'] == 'buyer').toList();
@@ -475,6 +764,37 @@ class _AdminScreenState extends State<AdminScreen> {
               ),
             );
           }),
+        const SizedBox(height: 16),
+        FutureBuilder<({bool connected, String message})>(
+          future: FirestoreSync.instance.checkConnection(),
+          builder: (context, snap) {
+            final loading = snap.connectionState == ConnectionState.waiting;
+            final connected = snap.data?.connected ?? false;
+            final msg = loading
+                ? 'Memeriksa koneksi Cloud Firestore...'
+                : (snap.data?.message ?? 'Status tidak diketahui');
+            return Card(
+              child: ListTile(
+                leading: Icon(
+                  loading
+                      ? Icons.sync
+                      : (connected ? Icons.cloud_done : Icons.cloud_off),
+                  color: loading
+                      ? Colors.grey
+                      : (connected ? Colors.green : Colors.orange),
+                ),
+                title: const Text('Status Database (Cloud Firestore)',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                subtitle: Text(msg, style: const TextStyle(fontSize: 12)),
+                trailing: IconButton(
+                  tooltip: 'Cek Ulang',
+                  icon: const Icon(Icons.refresh),
+                  onPressed: () => setState(() {}),
+                ),
+              ),
+            );
+          },
+        ),
         const SizedBox(height: 16),
         Text(
           'Pembeli Terdaftar (${buyers.length})',

@@ -6,7 +6,11 @@ class SellerServiceModel {
   final String categoryName;
   final int price;
   final String description;
-  final String rating;
+  final int estimatedDays;
+  final String? mainImageBase64;
+  final List<String> extraImagesBase64;
+  final String portfolioNote;
+  final bool isActive;
 
   const SellerServiceModel({
     required this.id,
@@ -16,8 +20,38 @@ class SellerServiceModel {
     required this.categoryName,
     required this.price,
     required this.description,
-    this.rating = '⭐ 4.9 (Baru)',
+    this.estimatedDays = 3,
+    this.mainImageBase64,
+    this.extraImagesBase64 = const [],
+    this.portfolioNote = '',
+    this.isActive = true,
   });
+
+  SellerServiceModel copyWith({
+    String? title,
+    String? categoryName,
+    int? price,
+    String? description,
+    int? estimatedDays,
+    String? mainImageBase64,
+    List<String>? extraImagesBase64,
+    String? portfolioNote,
+    bool? isActive,
+  }) =>
+      SellerServiceModel(
+        id: id,
+        sellerEmail: sellerEmail,
+        sellerName: sellerName,
+        title: title ?? this.title,
+        categoryName: categoryName ?? this.categoryName,
+        price: price ?? this.price,
+        description: description ?? this.description,
+        estimatedDays: estimatedDays ?? this.estimatedDays,
+        mainImageBase64: mainImageBase64 ?? this.mainImageBase64,
+        extraImagesBase64: extraImagesBase64 ?? this.extraImagesBase64,
+        portfolioNote: portfolioNote ?? this.portfolioNote,
+        isActive: isActive ?? this.isActive,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -27,7 +61,11 @@ class SellerServiceModel {
         'categoryName': categoryName,
         'price': price,
         'description': description,
-        'rating': rating,
+        'estimatedDays': estimatedDays,
+        'mainImageBase64': mainImageBase64,
+        'extraImagesBase64': extraImagesBase64,
+        'portfolioNote': portfolioNote,
+        'isActive': isActive,
       };
 
   factory SellerServiceModel.fromJson(Map<String, dynamic> j) =>
@@ -39,6 +77,13 @@ class SellerServiceModel {
         categoryName: j['categoryName']?.toString() ?? 'Desain Grafis',
         price: (j['price'] as num?)?.toInt() ?? 25000,
         description: j['description']?.toString() ?? '',
-        rating: j['rating']?.toString() ?? '⭐ 4.9 (Baru)',
+        estimatedDays: (j['estimatedDays'] as num?)?.toInt() ?? 3,
+        mainImageBase64: j['mainImageBase64']?.toString(),
+        extraImagesBase64: (j['extraImagesBase64'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const [],
+        portfolioNote: j['portfolioNote']?.toString() ?? '',
+        isActive: j['isActive'] as bool? ?? true,
       );
 }

@@ -1,0 +1,73 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function userEmail() {
+      return request.auth.token.email;
+    }
+    function isAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(userEmail())) &&
+        get(/databases/$(database)/documents/users/$(userEmail())).data.role == 'admin';
+    }
+
+    match /users/{email} {
+      allow read: if true;
+      allow create, update: if isSignedIn() && (userEmail() == email || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    match /services/{serviceId} {
+      allow read: if true;
+      allow create, update, delete: if isSignedIn() &&
+        (resource == null || resource.data.sellerEmail == userEmail() || isAdmin());
+    }
+
+    match /orders/{orderId} {
+      allow read: if isSignedIn() &&
+        (resource.data.customerEmail == userEmail() ||
+         resource.data.sellerId == userEmail() ||
+         isAdmin());
+      allow create: if isSignedIn() && request.resource.data.customerEmail == userEmail();
+      allow update: if isSignedIn() &&
+        (resource.data.customerEmail == userEmail() ||
+         resource.data.sellerId == userEmail() ||
+         isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    match /withdrawals/{wdId} {
+      allow read: if isSignedIn() &&
+        (resource.data.sellerId == userEmail() || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.sellerId == userEmail();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /disputes/{disputeId} {
+      allow read: if isSignedIn() &&
+        (resource.data.buyerId == userEmail() ||
+         resource.data.sellerId == userEmail() ||
+         isAdmin());
+      allow create: if isSignedIn() && request.resource.data.buyerId == userEmail();
+      allow update: if isSignedIn() &&
+        (resource.data.sellerId == userEmail() || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if isSignedIn() && request.resource.data.buyerId == userEmail();
+      allow update, delete: if isAdmin();
+    }
+
+    match /notifications/{notifId} {
+      allow read, update: if isSignedIn() &&
+        (resource.data.userId == userEmail() || isAdmin());
+      allow create: if isSignedIn();
+      allow delete: if isAdmin();
+    }
+  }
+}
