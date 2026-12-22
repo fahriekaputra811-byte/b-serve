@@ -121,6 +121,47 @@ class _NotificationScreenState extends State<NotificationScreen> {
     }
   }
 
+  Future<void> _showNotificationOptions(AppNotificationModel n) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.open_in_new, color: AppColors.primary),
+              title: const Text('Buka Detail'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _onTapNotification(n);
+              },
+            ),
+            if (!n.isRead)
+              ListTile(
+                leading: const Icon(Icons.done, color: Colors.teal),
+                title: const Text('Tandai Sudah Dibaca'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  NotificationService.instance.markAsRead(n.id);
+                },
+              ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline, color: Colors.red),
+              title: const Text(
+                'Hapus Notifikasi',
+                style: TextStyle(color: Colors.red),
+              ),
+              onTap: () {
+                Navigator.pop(ctx);
+                NotificationService.instance.delete(n.id);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -148,10 +189,47 @@ class _NotificationScreenState extends State<NotificationScreen> {
                     ),
                   ),
                   if (items.isNotEmpty)
-                    TextButton(
-                      onPressed: () =>
-                          NotificationService.instance.markAllAsRead(email),
-                      child: const Text('Tandai semua dibaca'),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: () =>
+                              NotificationService.instance.markAllAsRead(email),
+                          child: const Text('Tandai dibaca'),
+                        ),
+                        IconButton(
+                          tooltip: 'Hapus semua notifikasi',
+                          icon: const Icon(Icons.delete_sweep, color: Colors.red),
+                          onPressed: () async {
+                            final ok = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('Hapus Semua Notifikasi?'),
+                                content: const Text(
+                                  'Semua notifikasi Anda akan dihapus permanen.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, false),
+                                    child: const Text('Batal'),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: const Text(
+                                      'Hapus',
+                                      style: TextStyle(color: Colors.red),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (ok == true) {
+                              await NotificationService.instance
+                                  .deleteAllForUser(email);
+                            }
+                          },
+                        ),
+                      ],
                     ),
                 ],
               ),
@@ -164,35 +242,53 @@ class _NotificationScreenState extends State<NotificationScreen> {
                       itemBuilder: (_, i) {
                         final n = items[i];
                         final color = _colorForType(n.type);
-                        return ListTile(
-                          tileColor: n.isRead
-                              ? null
-                              : AppColors.primary.withValues(alpha: 0.06),
-                          leading: CircleAvatar(
-                            backgroundColor: color,
-                            child: Icon(_iconForType(n.type), color: Colors.white),
+                        return Dismissible(
+                          key: ValueKey(n.id),
+                          direction: DismissDirection.endToStart,
+                          background: Container(
+                            color: Colors.red,
+                            alignment: Alignment.centerRight,
+                            padding: const EdgeInsets.only(right: 20),
+                            child: const Icon(Icons.delete, color: Colors.white),
                           ),
-                          title: Text(
-                            n.title,
-                            style: TextStyle(
-                              fontWeight:
-                                  n.isRead ? FontWeight.normal : FontWeight.bold,
+                          onDismissed: (_) =>
+                              NotificationService.instance.delete(n.id),
+                          child: ListTile(
+                            tileColor: n.isRead
+                                ? null
+                                : AppColors.primary.withValues(alpha: 0.06),
+                            leading: CircleAvatar(
+                              backgroundColor: color,
+                              child: Icon(_iconForType(n.type), color: Colors.white),
                             ),
-                          ),
-                          subtitle: Text('${n.message}\n${_formatTime(n.createdAt)}'),
-                          isThreeLine: true,
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (!n.isRead)
-                                const Padding(
-                                  padding: EdgeInsets.only(right: 6),
-                                  child: Icon(Icons.circle, size: 10, color: AppColors.primary),
+                            title: Text(
+                              n.title,
+                              style: TextStyle(
+                                fontWeight:
+                                    n.isRead ? FontWeight.normal : FontWeight.bold,
+                              ),
+                            ),
+                            subtitle: Text('${n.message}\n${_formatTime(n.createdAt)}'),
+                            isThreeLine: true,
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (!n.isRead)
+                                  const Padding(
+                                    padding: EdgeInsets.only(right: 4),
+                                    child: Icon(Icons.circle, size: 10, color: AppColors.primary),
+                                  ),
+                                IconButton(
+                                  tooltip: 'Hapus notifikasi',
+                                  icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                                  onPressed: () =>
+                                      NotificationService.instance.delete(n.id),
                                 ),
-                              const Icon(Icons.chevron_right, size: 18),
-                            ],
+                              ],
+                            ),
+                            onTap: () => _onTapNotification(n),
+                            onLongPress: () => _showNotificationOptions(n),
                           ),
-                          onTap: () => _onTapNotification(n),
                         );
                       },
                     ),

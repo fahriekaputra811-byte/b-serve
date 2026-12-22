@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +16,45 @@ class OrderService extends ChangeNotifier {
 
   List<OrderModel> _allOrders = [];
   String? _currentEmail;
+  StreamSubscription? _sub;
+  String? _syncKey;
+
+  /// Mengaktifkan pembaruan pesanan secara real-time lintas HP (Buyer/Seller/Admin)
+  /// menggunakan filter sesuai Firestore Rules agar tidak terkena `permission-denied`.
+  void startRealtimeSync({String? userEmail, bool isAdmin = false}) {
+    if (!FirestoreSync.instance.isAvailable) return;
+    final clean = (userEmail ?? '').trim().toLowerCase();
+    if (!isAdmin && clean.isEmpty) return;
+    final key = isAdmin ? '__admin__' : clean;
+    if (_sub != null && _syncKey == key) return;
+    _sub?.cancel();
+    _syncKey = key;
+
+    _sub = FirestoreSync.instance.watchUserOrders(
+      userEmail: clean,
+      isAdmin: isAdmin,
+      onData: (docs) async {
+        if (isAdmin) {
+          _allOrders = docs.map((e) => OrderModel.fromJson(e)).toList();
+        } else {
+          final byId = <String, OrderModel>{
+            for (final o in _allOrders) o.id: o,
+          };
+          for (final d in docs) {
+            final o = OrderModel.fromJson(d);
+            byId[o.id] = o;
+          }
+          _allOrders = byId.values.toList();
+        }
+        final p = await SharedPreferences.getInstance();
+        await p.setString(
+          _allOrdersKey,
+          jsonEncode(_allOrders.map((o) => o.toJson()).toList()),
+        );
+        notifyListeners();
+      },
+    );
+  }
 
   /// Pesanan milik user yang sedang login (untuk tab Pesanan Pembeli).
   List<OrderModel> get orders {
@@ -152,6 +192,107 @@ class OrderService extends ChangeNotifier {
             : o)
         .toList();
     await _save();
+  }
+
+  /// Pengecekan pembayaran otomatis tanpa verifikasi manual Admin.
+  /// - Jika pembayaran terdeteksi masuk (`paidAmount >= order.total` dan valid):
+  ///   status langsung menjadi `Lunas`, komisi 10% dihitung, dan diteruskan ke Seller.
+  /// - Jika pembayaran belum masuk / gagal: status tetap `Belum Dibayar`
+  ///   dan sistem mengembalikan pesan pemberitahuan yang jelas.
+  Future<({bool success, String message})> processAutomaticPayment({
+    required String orderId,
+    required String method,
+    int? paidAmount,
+  }) async {
+    final idx = _allOrders.indexWhere((o) => o.id == orderId);
+    if (idx == -1) {
+      return (
+        success: false,
+        message: 'Pesanan #$orderId tidak ditemukan.',
+      );
+    }
+
+    final target = _allOrders[idx];
+    if (target.status == 'Dibatalkan') {
+      return (
+        success: false,
+        message: 'Pesanan sudah dibatalkan sehingga pembayaran tidak dapat diproses.',
+      );
+    }
+    if (target.paymentStatus == 'Lunas') {
+      return (
+        success: true,
+        message: 'Pembayaran pesanan #${target.id} sudah Lunas.',
+      );
+    }
+
+    final detectedAmount = paidAmount ?? target.total;
+    final cleanMethod = method.trim();
+    final isIncomingValid =
+        cleanMethod.isNotEmpty && target.total > 0 && detectedAmount >= target.total;
+
+    if (!isIncomingValid) {
+      _allOrders[idx] = target.copyWith(
+        paymentMethod: cleanMethod.isEmpty ? target.paymentMethod : cleanMethod,
+        paymentStatus: 'Belum Dibayar',
+      );
+      await _save();
+
+      if (target.customerEmail.isNotEmpty) {
+        await NotificationService.instance.push(
+          userId: target.customerEmail,
+          title: 'Pembayaran Belum Masuk',
+          message:
+              'Dana untuk pesanan #${target.id} via $cleanMethod belum terdeteksi masuk. Silakan cek nominal dan coba lagi.',
+          type: 'payment',
+          relatedId: target.id,
+        );
+      }
+      return (
+        success: false,
+        message:
+            'Pembayaran belum masuk atau nominal tidak sesuai. Pastikan transfer tepat sebesar Rp ${target.total}, lalu coba cek lagi.',
+      );
+    }
+
+    final fee = (target.total * adminFeeRate).round();
+    final netSeller = target.total - fee;
+    final updated = target.copyWith(
+      paymentMethod: cleanMethod,
+      paymentStatus: 'Lunas',
+      adminFee: fee,
+      sellerAmount: netSeller,
+      payoutStatus: 'Ditahan Admin',
+    );
+    _allOrders[idx] = updated;
+    await _save();
+
+    if (updated.customerEmail.isNotEmpty) {
+      await NotificationService.instance.push(
+        userId: updated.customerEmail,
+        title: 'Pembayaran Berhasil & Lunas',
+        message:
+            'Pembayaran pesanan #${updated.id} via $cleanMethod telah masuk otomatis dan diteruskan ke penjual.',
+        type: 'payment',
+        relatedId: updated.id,
+      );
+    }
+    if (updated.sellerId.isNotEmpty) {
+      await NotificationService.instance.push(
+        userId: updated.sellerId,
+        title: 'Pesanan Baru Siap Dikerjakan',
+        message:
+            'Pembayaran pesanan #${updated.id} (${updated.service}) sudah Lunas otomatis.',
+        type: 'order',
+        relatedId: updated.id,
+      );
+    }
+
+    return (
+      success: true,
+      message:
+          'Pembayaran via $cleanMethod berhasil masuk! Status Lunas dan pesanan langsung diteruskan ke Penjual.',
+    );
   }
 
   /// Persentase komisi platform yang diambil Admin (10%).

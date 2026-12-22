@@ -1,19 +1,24 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/image_helper.dart';
 
-/// Template siap pakai untuk menaruh gambar Barcode / QRIS milik Anda.
-/// Cukup simpan gambar QR Anda sebagai `flutter_assets/images/qris.png`
-/// agar otomatis tampil menggantikan placeholder ini.
+/// Template siap pakai untuk menaruh gambar Barcode / QRIS milik Admin.
+/// Admin dapat mengunggah gambar QR langsung dari Admin Panel, atau menaruhnya
+/// di `flutter_assets/images/qris.png`.
 class QrPaymentTemplate extends StatelessWidget {
   final int amount;
   final String merchantName;
+  final String nmid;
+  final String imageData;
   final String assetPath;
 
   const QrPaymentTemplate({
     super.key,
     required this.amount,
     this.merchantName = 'B-serve Official (QRIS)',
+    this.nmid = 'ID102026000000001',
+    this.imageData = '',
     this.assetPath = 'flutter_assets/images/qris.png',
   });
 
@@ -69,43 +74,49 @@ class QrPaymentTemplate extends StatelessWidget {
           const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: Image.asset(
-              assetPath,
+            child: ImageHelper.buildImageOrFallback(
+              base64Data: imageData,
               width: 210,
               height: 210,
               fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => Container(
+              fallback: Image.asset(
+                assetPath,
                 width: 210,
                 height: 210,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.field.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: AppColors.primary,
-                    width: 1.5,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => Container(
+                  width: 210,
+                  height: 210,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.field.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.primary,
+                      width: 1.5,
+                    ),
                   ),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.qr_code_2, size: 88, color: AppColors.dark),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'TEMPLATE BARCODE QR',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.primary,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.qr_code_2, size: 74, color: AppColors.dark),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'TEMPLATE BARCODE QR',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.primary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Ganti file:\n$assetPath',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 10, color: Colors.grey.shade700),
-                    ),
-                  ],
+                      const SizedBox(height: 4),
+                      Text(
+                        'Upload lewat Admin atau:\n$assetPath',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 9.5, color: Colors.grey.shade700),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -121,7 +132,7 @@ class QrPaymentTemplate extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'NMID: ID102026000000001 • A01',
+            'NMID: $nmid • A01',
             style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
           ),
         ],

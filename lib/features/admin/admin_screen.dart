@@ -5,11 +5,13 @@ import '../../core/utils/formatters.dart';
 import '../../models/dispute_model.dart';
 import '../../models/order_model.dart';
 import '../../models/withdrawal_model.dart';
+import '../../services/app_config_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/dispute_service.dart';
 import '../../services/firestore_sync.dart';
 import '../../services/order_service.dart';
 import '../../services/withdrawal_service.dart';
+import 'admin_content_screen.dart';
 
 /// Dashboard khusus Admin untuk mengelola seluruh pesanan, verifikasi pembayaran,
 /// dan menyetujui pendaftaran penjual.
@@ -33,8 +35,34 @@ class _AdminScreenState extends State<AdminScreen> {
     OrderService.instance.load();
     WithdrawalService.instance.load();
     DisputeService.instance.load();
+    AppConfigService.instance.load();
+    // Pastikan listener real-time aktif ketika Admin Panel dibuka.
+    AuthService.instance.startRealtimeSync();
+    OrderService.instance.startRealtimeSync(isAdmin: true);
+    AppConfigService.instance.startRealtimeSync();
     _loadUsers();
     AuthService.instance.addListener(_loadUsers);
+  }
+
+  Future<void> _syncAllNow() async {
+    await AuthService.instance.pullUsersFromCloud();
+    await OrderService.instance.load();
+    await WithdrawalService.instance.load();
+    await DisputeService.instance.load();
+    await AppConfigService.instance.load();
+    await _loadUsers();
+    if (!mounted) return;
+    final err = FirestoreSync.instance.lastError;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          err == null
+              ? 'Data berhasil disinkronkan dari Cloud Firestore.'
+              : 'Sinkronisasi bermasalah: $err',
+        ),
+        backgroundColor: err == null ? Colors.green.shade700 : Colors.red.shade700,
+      ),
+    );
   }
 
   @override
@@ -111,6 +139,19 @@ class _AdminScreenState extends State<AdminScreen> {
               ],
             ),
             actions: [
+              IconButton(
+                tooltip: 'Sinkronkan Cloud Sekarang',
+                icon: const Icon(Icons.sync),
+                onPressed: _syncAllNow,
+              ),
+              IconButton(
+                tooltip: 'Edit Konten & Update',
+                icon: const Icon(Icons.tune),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AdminContentScreen()),
+                ),
+              ),
               IconButton(
                 tooltip: 'Logout Admin',
                 icon: const Icon(Icons.logout),
@@ -231,6 +272,28 @@ class _AdminScreenState extends State<AdminScreen> {
           ),
         ),
         const SizedBox(height: 16),
+        Card(
+          child: ListTile(
+            leading: const CircleAvatar(
+              backgroundColor: AppColors.primary,
+              child: Icon(Icons.campaign, color: Colors.white),
+            ),
+            title: const Text(
+              'Edit Layanan Unggulan & Notice Update',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+            subtitle: const Text(
+              'Atur banner unggulan, pengumuman beranda, dan notifikasi versi terbaru',
+              style: TextStyle(fontSize: 12),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AdminContentScreen()),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
         FutureBuilder<({bool connected, String message})>(
           future: FirestoreSync.instance.checkConnection(),
           builder: (context, snap) {
@@ -251,7 +314,12 @@ class _AdminScreenState extends State<AdminScreen> {
                 ),
                 title: const Text('Status Database (Cloud Firestore)',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                subtitle: Text(msg, style: const TextStyle(fontSize: 12)),
+                subtitle: Text(
+                  FirestoreSync.instance.lastError == null
+                      ? msg
+                      : '$msg\n${FirestoreSync.instance.lastError}',
+                  style: const TextStyle(fontSize: 12),
+                ),
                 trailing: IconButton(
                   tooltip: 'Cek Ulang',
                   icon: const Icon(Icons.refresh),
@@ -765,6 +833,28 @@ class _AdminScreenState extends State<AdminScreen> {
             );
           }),
         const SizedBox(height: 16),
+        Card(
+          child: ListTile(
+            leading: const CircleAvatar(
+              backgroundColor: AppColors.primary,
+              child: Icon(Icons.campaign, color: Colors.white),
+            ),
+            title: const Text(
+              'Edit Layanan Unggulan & Notice Update',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+            subtitle: const Text(
+              'Atur banner unggulan, pengumuman beranda, dan notifikasi versi terbaru',
+              style: TextStyle(fontSize: 12),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AdminContentScreen()),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
         FutureBuilder<({bool connected, String message})>(
           future: FirestoreSync.instance.checkConnection(),
           builder: (context, snap) {
@@ -785,7 +875,12 @@ class _AdminScreenState extends State<AdminScreen> {
                 ),
                 title: const Text('Status Database (Cloud Firestore)',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                subtitle: Text(msg, style: const TextStyle(fontSize: 12)),
+                subtitle: Text(
+                  FirestoreSync.instance.lastError == null
+                      ? msg
+                      : '$msg\n${FirestoreSync.instance.lastError}',
+                  style: const TextStyle(fontSize: 12),
+                ),
                 trailing: IconButton(
                   tooltip: 'Cek Ulang',
                   icon: const Icon(Icons.refresh),

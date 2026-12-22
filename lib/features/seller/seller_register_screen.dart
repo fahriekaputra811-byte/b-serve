@@ -6,6 +6,7 @@ import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../models/service_category.dart';
 import '../../services/auth_service.dart';
+import '../auth/widgets/verification_code_dialog.dart';
 
 /// Halaman pendaftaran menjadi Penjual / Penyedia Jasa di B-serve.
 /// Mendukung upgrade dari akun Pembeli yang sedang login maupun daftar baru.
@@ -18,20 +19,28 @@ class SellerRegisterScreen extends StatefulWidget {
 }
 
 class _SellerRegisterScreenState extends State<SellerRegisterScreen> {
+  static const _customCategoryOption = 'Lainnya (Ketik Mandiri)';
+
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _phone = TextEditingController();
   final _pass = TextEditingController();
   final _storeName = TextEditingController();
+  final _customCategory = TextEditingController();
   final _desc = TextEditingController();
 
   String _category = ServiceCategory.all.first.name;
   bool _loading = false;
 
+  bool get _isCustomCategory => _category == _customCategoryOption;
+
+  String get _resolvedCategory =>
+      _isCustomCategory ? _customCategory.text.trim() : _category;
+
   @override
   void dispose() {
-    for (final c in [_name, _email, _phone, _pass, _storeName, _desc]) {
+    for (final c in [_name, _email, _phone, _pass, _storeName, _customCategory, _desc]) {
       c.dispose();
     }
     super.dispose();
@@ -39,13 +48,21 @@ class _SellerRegisterScreenState extends State<SellerRegisterScreen> {
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
+    if (!widget.isUpgrade) {
+      final verified = await showEmailVerificationDialog(
+        context,
+        email: _email.text,
+        password: _pass.text,
+      );
+      if (!verified || !mounted) return;
+    }
     setState(() => _loading = true);
     try {
       String? error;
       if (widget.isUpgrade) {
         error = await AuthService.instance.upgradeToSeller(
           storeName: _storeName.text,
-          category: _category,
+          category: _resolvedCategory,
           description: _desc.text,
         );
       } else {
@@ -56,7 +73,7 @@ class _SellerRegisterScreenState extends State<SellerRegisterScreen> {
           password: _pass.text,
           role: 'seller',
           storeName: _storeName.text,
-          sellerCategory: _category,
+          sellerCategory: _resolvedCategory,
           sellerDescription: _desc.text,
         );
       }
@@ -180,13 +197,33 @@ class _SellerRegisterScreenState extends State<SellerRegisterScreen> {
                       borderSide: BorderSide.none,
                     ),
                   ),
-                  items: ServiceCategory.all
-                      .map((c) => DropdownMenuItem(value: c.name, child: Text(c.name)))
-                      .toList(),
+                  items: [
+                    ...ServiceCategory.all
+                        .map((c) => DropdownMenuItem(value: c.name, child: Text(c.name))),
+                    const DropdownMenuItem(
+                      value: _customCategoryOption,
+                      child: Text(_customCategoryOption),
+                    ),
+                  ],
                   onChanged: (v) {
                     if (v != null) setState(() => _category = v);
                   },
                 ),
+                if (_isCustomCategory) ...[
+                  const SizedBox(height: 10),
+                  AppTextField(
+                    controller: _customCategory,
+                    hint: 'Ketik kategori jasa Anda (mis. Jasa Make Up)',
+                    icon: Icons.edit,
+                    validator: (v) {
+                      if (!_isCustomCategory) return null;
+                      if (v == null || v.trim().length < 3) {
+                        return 'Masukkan nama kategori minimal 3 karakter';
+                      }
+                      return null;
+                    },
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _desc,

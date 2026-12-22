@@ -60,6 +60,14 @@ class _OrderFormScreenState extends State<OrderFormScreen> {
   }
 
   Future<void> _submit() async {
+    if (widget.sellerId.trim().isEmpty && widget.serviceId.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Belum ada penjual untuk jasa ini. Pesanan tidak dapat dibuat.'),
+        ),
+      );
+      return;
+    }
     if (!_form.currentState!.validate()) return;
     if (_deadline == null) {
       ScaffoldMessenger.of(context)

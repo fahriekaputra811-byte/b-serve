@@ -5,6 +5,7 @@ import 'package:bserve/core/utils/formatters.dart';
 import 'package:bserve/core/utils/validators.dart';
 import 'package:bserve/models/order_model.dart';
 import 'package:bserve/models/seller_service_model.dart';
+import 'package:bserve/services/app_config_service.dart';
 import 'package:bserve/services/auth_service.dart';
 import 'package:bserve/services/chat_service.dart';
 import 'package:bserve/services/dispute_service.dart';
@@ -494,6 +495,132 @@ void main() {
             .messagesInRoom('user@bserve.id', 'penjual@bserve.id'),
         isEmpty,
       );
+    });
+  });
+
+  group('Phone login, AppConfigService & NotificationService', () {
+    test('normalizePhone and login accept 08xx, +628xx, and 628xx formats', () async {
+      await AuthService.instance.register(
+        name: 'Rina',
+        email: 'rina@example.com',
+        phone: '+62 812-3333-4444',
+        password: 'password1',
+      );
+      await AuthService.instance.logout();
+
+      expect(await AuthService.instance.login('081233334444', 'password1'), isNull);
+      await AuthService.instance.logout();
+      expect(await AuthService.instance.login('6281233334444', 'password1'), isNull);
+      await AuthService.instance.logout();
+      expect(await AuthService.instance.login('+6281233334444', 'password1'), isNull);
+    });
+
+    test('AppConfigService persists featured banner and detects newer version', () async {
+      await AppConfigService.instance.load();
+      expect(AppConfigService.isNewerVersion('1.1.0', '1.0.0'), isTrue);
+      expect(AppConfigService.isNewerVersion('1.0.0', '1.0.0'), isFalse);
+
+      await AppConfigService.instance.updateConfig(
+        const AppConfig(
+          featuredTitle: 'Promo Edit Video',
+          latestVersion: '1.2.0',
+          updateMessage: 'Fitur baru!',
+        ),
+      );
+      expect(AppConfigService.instance.config.featuredTitle, 'Promo Edit Video');
+      expect(AppConfigService.instance.hasUpdate, isTrue);
+
+      await AppConfigService.instance.dismissUpdateNotice('1.2.0');
+      expect(AppConfigService.instance.hasUpdate, isFalse);
+    });
+
+    test('NotificationService deduplicates repeated notifications and deletes cleanly', () async {
+      await NotificationService.instance.load();
+      await NotificationService.instance.push(
+        userId: 'user@bserve.id',
+        title: 'Status Pesanan',
+        message: 'Pesan lama',
+        type: 'order',
+        relatedId: 'ord-99',
+      );
+      await NotificationService.instance.push(
+        userId: 'user@bserve.id',
+        title: 'Status Pesanan',
+        message: 'Pesan terbaru',
+        type: 'order',
+        relatedId: 'ord-99',
+      );
+      final list = NotificationService.instance.forUser('user@bserve.id');
+      expect(list.length, 1);
+      expect(list.first.message, 'Pesan terbaru');
+
+      await NotificationService.instance.delete(list.first.id);
+      expect(NotificationService.instance.forUser('user@bserve.id'), isEmpty);
+    });
+
+    test('processAutomaticPayment marks paid when valid and notifies when failed', () async {
+      await AuthService.instance.register(
+        name: 'Dina',
+        email: 'dina@example.com',
+        phone: '081277776666',
+        password: 'password1',
+      );
+      await OrderService.instance.load();
+      await OrderService.instance.add(const OrderModel(
+        id: 'auto-pay-1',
+        service: 'Desain Grafis',
+        package: 'Basic',
+        note: 'Poster acara',
+        deadline: '28/12/2026',
+        total: 50000,
+        sellerId: AuthService.sellerDemoEmail,
+        sellerName: 'Raka Creative Studio',
+      ));
+
+      final fail = await OrderService.instance.processAutomaticPayment(
+        orderId: 'auto-pay-1',
+        method: 'QRIS',
+        paidAmount: 20000, // kurang / belum masuk penuh
+      );
+      expect(fail.success, isFalse);
+      expect(OrderService.instance.orders.first.paymentStatus, 'Belum Dibayar');
+
+      final ok = await OrderService.instance.processAutomaticPayment(
+        orderId: 'auto-pay-1',
+        method: 'QRIS',
+        paidAmount: 50000,
+      );
+      expect(ok.success, isTrue);
+      final paidOrder = OrderService.instance.orders.first;
+      expect(paidOrder.paymentStatus, 'Lunas');
+      expect(paidOrder.adminFee, 5000);
+      expect(paidOrder.sellerAmount, 45000);
+      expect(paidOrder.payoutStatus, 'Ditahan Admin');
+    });
+
+    test('AppConfigService persists featured image, QRIS image, and payment methods', () async {
+      await AppConfigService.instance.load();
+      final customMethods = defaultPaymentMethods
+          .map((m) => m.id == 'DANA'
+              ? m.copyWith(accountNumber: '0899-1234-5678', enabled: false)
+              : m)
+          .toList();
+
+      await AppConfigService.instance.updateConfig(
+        AppConfig(
+          featuredImageData: 'https://example.com/banner.png',
+          qrisImageData: 'https://example.com/qris.png',
+          paymentMethods: customMethods,
+        ),
+      );
+
+      await AppConfigService.instance.load();
+      final cfg = AppConfigService.instance.config;
+      expect(cfg.featuredImageData, 'https://example.com/banner.png');
+      expect(cfg.qrisImageData, 'https://example.com/qris.png');
+      final dana = cfg.paymentMethods.firstWhere((m) => m.id == 'DANA');
+      expect(dana.accountNumber, '0899-1234-5678');
+      expect(dana.enabled, isFalse);
     });
   });
 }

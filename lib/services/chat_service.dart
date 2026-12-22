@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -48,6 +49,44 @@ class ChatService extends ChangeNotifier {
 
   static const _key = 'chats_v1';
   List<ChatMessageModel> _messages = [];
+  StreamSubscription? _sub;
+  String? _activeUserEmail;
+
+  /// Mengaktifkan sinkronisasi pesan chat secara real-time khusus milik pengguna
+  /// yang sedang login agar lolos Firestore Rules (tidak terkena `permission-denied`).
+  void startRealtimeSync({String? userEmail}) {
+    if (!FirestoreSync.instance.isAvailable) return;
+    final cleanEmail = (userEmail ?? '').trim().toLowerCase();
+    if (cleanEmail.isEmpty) return;
+
+    if (_sub != null && _activeUserEmail == cleanEmail) return;
+    _sub?.cancel();
+    _activeUserEmail = cleanEmail;
+
+    _sub = FirestoreSync.instance.watchUserChats(cleanEmail, (docs) async {
+      final cloudMsgs = docs.map((e) => ChatMessageModel.fromJson(e)).toList();
+      final byId = <String, ChatMessageModel>{
+        for (final m in _messages) m.id: m,
+      };
+      for (final m in cloudMsgs) {
+        byId[m.id] = m;
+      }
+      _messages = byId.values.toList()
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      final p = await SharedPreferences.getInstance();
+      await p.setString(
+        _key,
+        jsonEncode(_messages.map((e) => e.toJson()).toList()),
+      );
+      notifyListeners();
+    });
+  }
+
+  void stopRealtimeSync() {
+    _sub?.cancel();
+    _sub = null;
+    _activeUserEmail = null;
+  }
 
   List<ChatMessageModel> get allMessages => List.unmodifiable(_messages);
 
@@ -56,15 +95,7 @@ class ChatService extends ChangeNotifier {
     return '${list[0]}__${list[1]}';
   }
 
-  Future<void> load() async {
-    final cloud = await FirestoreSync.instance.getCollection('chats');
-    if (cloud != null && cloud.isNotEmpty) {
-      _messages = cloud.map((e) => ChatMessageModel.fromJson(e)).toList()
-        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-      notifyListeners();
-      return;
-    }
-
+  Future<void> load({String? userEmail}) async {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString(_key);
     if (raw == null || raw.isEmpty) {
@@ -74,10 +105,16 @@ class ChatService extends ChangeNotifier {
         final list = jsonDecode(raw) as List;
         _messages = list
             .map((e) => ChatMessageModel.fromJson(e as Map<String, dynamic>))
-            .toList();
+            .toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
       } catch (_) {
         _messages = [];
       }
+    }
+
+    final cleanEmail = (userEmail ?? _activeUserEmail ?? '').trim().toLowerCase();
+    if (cleanEmail.isNotEmpty) {
+      startRealtimeSync(userEmail: cleanEmail);
     }
     notifyListeners();
   }
@@ -89,10 +126,14 @@ class ChatService extends ChangeNotifier {
 
   /// Daftar lawan bicara terakhir untuk halaman Inbox Chat.
   List<ChatMessageModel> inboxForUser(String userEmail) {
+    final clean = userEmail.trim().toLowerCase();
     final seenRooms = <String>{};
     final latest = <ChatMessageModel>[];
     for (final m in _messages.reversed) {
-      if (m.senderId != userEmail && m.receiverId != userEmail) continue;
+      if (m.senderId.toLowerCase() != clean &&
+          m.receiverId.toLowerCase() != clean) {
+        continue;
+      }
       if (seenRooms.add(m.roomId)) {
         latest.add(m);
       }
@@ -113,12 +154,15 @@ class ChatService extends ChangeNotifier {
       if (filterError != null) return filterError;
     }
 
+    final cleanSender = senderId.trim().toLowerCase();
+    final cleanReceiver = receiverId.trim().toLowerCase();
+
     final msg = ChatMessageModel(
       id: 'msg-${DateTime.now().microsecondsSinceEpoch}',
-      roomId: roomIdFor(senderId, receiverId),
-      senderId: senderId,
+      roomId: roomIdFor(cleanSender, cleanReceiver),
+      senderId: cleanSender,
       senderName: senderName,
-      receiverId: receiverId,
+      receiverId: cleanReceiver,
       text: text.trim(),
       type: type,
       mediaData: mediaData,
@@ -128,13 +172,13 @@ class ChatService extends ChangeNotifier {
     await _save(msg);
 
     await NotificationService.instance.push(
-      userId: receiverId,
+      userId: cleanReceiver,
       title: 'Pesan Baru dari $senderName',
       message: type == 'image'
           ? '📷 Mengirim foto'
           : (type == 'sticker' ? '✨ Mengirim stiker' : msg.text),
       type: 'order',
-      relatedId: senderId,
+      relatedId: cleanSender,
     );
     return null;
   }

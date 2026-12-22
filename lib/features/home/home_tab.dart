@@ -4,14 +4,14 @@ import '../../core/routes/app_routes.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/typewriter_hint_field.dart';
 import '../../models/service_category.dart';
+import '../../services/app_config_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/review_service.dart';
 import '../../services/seller_service_repo.dart';
-import '../auth/login_screen.dart';
-import '../order/order_form_screen.dart';
 import 'category_services_screen.dart';
 import 'service_detail_screen.dart';
 import 'widgets/category_tile.dart';
+import 'widgets/in_app_update_dialog.dart';
 import 'widgets/promo_banner.dart';
 import 'widgets/recommendation_card.dart';
 
@@ -28,6 +28,7 @@ class _HomeTabState extends State<HomeTab> {
   String _selectedCategoryFilter = 'Semua';
   String _userName = '';
   bool _isLoggedIn = false;
+  String? _autoShownUpdateVersion;
 
   @override
   void initState() {
@@ -35,6 +36,7 @@ class _HomeTabState extends State<HomeTab> {
     _loadUser();
     SellerServiceRepo.instance.load();
     ReviewService.instance.load();
+    AppConfigService.instance.load();
     AuthService.instance.addListener(_loadUser);
   }
 
@@ -56,25 +58,29 @@ class _HomeTabState extends State<HomeTab> {
   }
 
   Future<void> _openCategoryOrder(ServiceCategory c) async {
-    if (!_isLoggedIn) {
-      final ok = await Navigator.push<bool>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => const LoginScreen(returnToPrevious: true),
+    final available = SellerServiceRepo.instance.services
+        .where((s) => s.isActive && s.categoryName == c.name)
+        .toList();
+    if (available.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Belum ada penjual di kategori ${c.name}. Produk/jasa belum dapat dipesan.',
+          ),
         ),
       );
-      if (ok != true || !mounted) return;
+      return;
     }
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => OrderFormScreen(
-          category: c,
-          sellerId: AuthService.sellerDemoEmail,
-          sellerName: 'Raka Creative Studio',
-        ),
+        builder: (_) => CategoryServicesScreen(category: c),
       ),
     );
+  }
+
+  void _showUpdateDialog(AppConfig cfg) {
+    showInAppUpdateDialog(context, config: cfg);
   }
 
   @override
@@ -88,8 +94,21 @@ class _HomeTabState extends State<HomeTab> {
       listenable: Listenable.merge([
         SellerServiceRepo.instance,
         ReviewService.instance,
+        AppConfigService.instance,
       ]),
       builder: (context, _) {
+        final cfg = AppConfigService.instance.config;
+        final featuredCategory = ServiceCategory.all.firstWhere(
+          (c) => c.name == cfg.featuredCategory,
+          orElse: () => ServiceCategory.all.first,
+        );
+        final hasUpdate = AppConfigService.instance.hasUpdate;
+        if (hasUpdate && _autoShownUpdateVersion != cfg.latestVersion) {
+          _autoShownUpdateVersion = cfg.latestVersion;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _showUpdateDialog(cfg);
+          });
+        }
         final services = SellerServiceRepo.instance.services
             .where((r) =>
                 r.isActive &&
@@ -173,8 +192,84 @@ class _HomeTabState extends State<HomeTab> {
               },
             ),
             const SizedBox(height: 16),
-            PromoBanner(onTap: () => _openCategoryOrder(ServiceCategory.all[0])),
-            const SizedBox(height: 16),
+            if (hasUpdate) ...[
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEEEAFD),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.system_update, color: AppColors.primary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Update baru v${cfg.latestVersion} tersedia!',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: AppColors.dark,
+                            ),
+                          ),
+                          Text(
+                            cfg.updateMessage.isNotEmpty
+                                ? cfg.updateMessage
+                                : 'Ketuk untuk melihat detail pembaruan.',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11, color: Colors.grey.shade800),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => _showUpdateDialog(cfg),
+                      child: const Text('Lihat'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (cfg.announcementEnabled && cfg.announcementText.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.amber.shade300),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.campaign, color: Colors.amber.shade800, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        cfg.announcementText,
+                        style: const TextStyle(fontSize: 12, color: AppColors.dark),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (cfg.featuredEnabled) ...[
+              PromoBanner(
+                badge: cfg.featuredBadge,
+                title: cfg.featuredTitle,
+                subtitle: cfg.featuredSubtitle,
+                buttonText: cfg.featuredButtonText,
+                imageData: cfg.featuredImageData,
+                onTap: () => _openCategoryOrder(featuredCategory),
+              ),
+              const SizedBox(height: 16),
+            ],
             const Text('Kategori Jasa', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             if (categories.isEmpty)

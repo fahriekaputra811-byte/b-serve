@@ -5,6 +5,7 @@ import '../../core/utils/validators.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../services/auth_service.dart';
+import 'widgets/verification_code_dialog.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -30,6 +31,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
+    final verified = await showEmailVerificationDialog(
+      context,
+      email: _email.text,
+      password: _pass.text,
+    );
+    if (!verified || !mounted) return;
     setState(() => _loading = true);
     final error = await AuthService.instance.register(
       name: _name.text,

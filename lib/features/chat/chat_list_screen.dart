@@ -22,10 +22,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
   }
 
   Future<void> _init() async {
-    await ChatService.instance.load();
-    final email = await AuthService.instance.currentEmail();
+    final email = (await AuthService.instance.currentEmail() ?? '').trim().toLowerCase();
+    await ChatService.instance.load(userEmail: email);
     if (!mounted) return;
-    setState(() => _myEmail = email ?? '');
+    setState(() => _myEmail = email);
   }
 
   @override
@@ -51,9 +51,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
             separatorBuilder: (_, _) => const Divider(height: 1),
             itemBuilder: (_, i) {
               final m = inbox[i];
-              final peerEmail =
-                  m.senderId == _myEmail ? m.receiverId : m.senderId;
-              final peerName = m.senderId == _myEmail ? peerEmail : m.senderName;
+              final isMe = m.senderId.toLowerCase() == _myEmail.toLowerCase();
+              final peerEmail = isMe ? m.receiverId : m.senderId;
+              final peerName = isMe ? peerEmail : m.senderName;
               return ListTile(
                 leading: CircleAvatar(
                   backgroundColor: AppColors.primary,

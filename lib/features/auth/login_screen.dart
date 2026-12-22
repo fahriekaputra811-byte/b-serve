@@ -74,23 +74,6 @@ class _LoginScreenState extends State<LoginScreen> {
     await _navigateByRole();
   }
 
-  Future<void> _socialLogin(Future<String?> Function() action) async {
-    setState(() => _loading = true);
-    final error = await action();
-    if (!mounted) return;
-    setState(() => _loading = false);
-    if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
-      return;
-    }
-    await _navigateByRole();
-  }
-
-  void _fillDemo(String email, String password) {
-    _id.text = email;
-    _pass.text = password;
-  }
-
   Future<void> _showResetPasswordDialog() async {
     final result = await showDialog<String?>(
       context: context,
@@ -190,10 +173,17 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 20),
                 AppTextField(
                   controller: _id,
-                  hint: 'Email atau No. HP',
-                  icon: Icons.email,
+                  hint: 'Email atau No. HP (contoh: 0812...)',
+                  icon: Icons.person_outline,
+                  keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
-                  validator: (v) => Validators.required(v, 'Email / No. HP'),
+                  validator: (v) {
+                    final req = Validators.required(v, 'Email / No. HP');
+                    if (req != null) return req;
+                    final raw = v!.trim();
+                    if (raw.contains('@')) return Validators.email(raw);
+                    return Validators.phone(raw);
+                  },
                 ),
                 const SizedBox(height: 12),
                 AppTextField(
@@ -250,72 +240,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         Navigator.pushNamed(context, AppRoutes.sellerRegister),
                     icon: const Icon(Icons.storefront, size: 18),
                     label: const Text('Ingin buka jasa? Daftar Jadi Penjual'),
-                  ),
-                ),
-                const Divider(height: 24, color: AppColors.primary),
-                Row(
-                  children: [
-                    Expanded(
-                      child: PrimaryButton(
-                        label: 'Google',
-                        loading: _loading,
-                        onPressed: () =>
-                            _socialLogin(AuthService.instance.loginWithGoogle),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: PrimaryButton(
-                        label: 'Apple',
-                        loading: _loading,
-                        onPressed: () =>
-                            _socialLogin(AuthService.instance.loginWithApple),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.field.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Akun Demo Cepat (Klik untuk isi):',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.dark,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          ActionChip(
-                            label: const Text('Admin'),
-                            onPressed: () =>
-                                _fillDemo(AuthService.adminEmail, 'admin123'),
-                          ),
-                          ActionChip(
-                            label: const Text('Penjual'),
-                            onPressed: () =>
-                                _fillDemo(AuthService.sellerDemoEmail, 'penjual123'),
-                          ),
-                          ActionChip(
-                            label: const Text('Pembeli'),
-                            onPressed: () =>
-                                _fillDemo(AuthService.buyerDemoEmail, 'user123'),
-                          ),
-                        ],
-                      ),
-                    ],
                   ),
                 ),
               ],

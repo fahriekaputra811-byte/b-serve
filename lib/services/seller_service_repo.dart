@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -14,6 +15,18 @@ class SellerServiceRepo extends ChangeNotifier {
 
   List<SellerServiceModel> _services = [];
   List<SellerServiceModel> get services => List.unmodifiable(_services);
+  StreamSubscription? _sub;
+
+  /// Mengaktifkan pembaruan katalog jasa secara real-time lintas perangkat.
+  void startRealtimeSync() {
+    if (_sub != null || !FirestoreSync.instance.isAvailable) return;
+    _sub = FirestoreSync.instance.watchCollection('services', (docs) async {
+      if (docs.isEmpty) return;
+      _services = docs.map((e) => SellerServiceModel.fromJson(e)).toList();
+      await _saveLocalOnly();
+      notifyListeners();
+    });
+  }
 
   static const _defaults = [
     SellerServiceModel(

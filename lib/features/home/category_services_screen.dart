@@ -3,16 +3,13 @@ import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/seller_service_model.dart';
 import '../../models/service_category.dart';
-import '../../services/auth_service.dart';
 import '../../services/review_service.dart';
 import '../../services/seller_service_repo.dart';
-import '../auth/login_screen.dart';
-import '../order/order_form_screen.dart';
 import 'service_detail_screen.dart';
 import 'widgets/recommendation_card.dart';
 
 /// Halaman daftar layanan per kategori dengan pencarian, filter/urutkan,
-/// animasi masuk, dan opsi pesan jasa kustom.
+/// dan pengaman agar kategori kosong tanpa penjual tidak dapat dipesan.
 class CategoryServicesScreen extends StatefulWidget {
   final ServiceCategory category;
   const CategoryServicesScreen({super.key, required this.category});
@@ -25,30 +22,6 @@ class _CategoryServicesScreenState extends State<CategoryServicesScreen> {
   static const _sorts = ['Terbaru', 'Termurah', 'Termahal', 'Rating Tertinggi'];
   String _selectedSort = 'Terbaru';
   String _query = '';
-
-  Future<void> _orderCustom() async {
-    final email = await AuthService.instance.currentEmail();
-    if (!mounted) return;
-    if (email == null) {
-      final ok = await Navigator.push<bool>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => const LoginScreen(returnToPrevious: true),
-        ),
-      );
-      if (ok != true || !mounted) return;
-    }
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => OrderFormScreen(
-          category: widget.category,
-          sellerId: AuthService.sellerDemoEmail,
-          sellerName: 'Raka Creative Studio',
-        ),
-      ),
-    );
-  }
 
   List<SellerServiceModel> _applyFilterAndSort(List<SellerServiceModel> list) {
     final q = _query.trim().toLowerCase();
@@ -174,26 +147,38 @@ class _CategoryServicesScreenState extends State<CategoryServicesScreen> {
                   decoration: BoxDecoration(
                     color: AppColors.field.withValues(alpha: 0.35),
                     borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: AppColors.primary.withValues(alpha: 0.2),
+                    ),
                   ),
                   child: Column(
                     children: [
-                      const Icon(Icons.inventory_2_outlined,
+                      const Icon(Icons.store_mall_directory_outlined,
                           size: 48, color: AppColors.primary),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       Text(
-                        'Belum ada produk/jasa di kategori ${widget.category.name}',
+                        'Belum ada penjual di kategori ${widget.category.name}',
                         textAlign: TextAlign.center,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 12),
-                      ElevatedButton.icon(
-                        onPressed: _orderCustom,
-                        icon: const Icon(Icons.add_shopping_cart),
-                        label: const Text('Pesan Jasa Kustom'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                          color: AppColors.dark,
                         ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Produk atau jasa ini belum dapat dipesan karena belum ada penjual yang menawarkan layanan.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      ElevatedButton.icon(
+                        onPressed: null,
+                        icon: const Icon(Icons.block),
+                        label: const Text('Belum Bisa Dipesan'),
                       ),
                     ],
                   ),

@@ -3,6 +3,7 @@ import '../../core/constants/app_colors.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/utils/image_helper.dart';
 import '../../services/auth_service.dart';
+import '../../services/chat_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/order_service.dart';
 import '../auth/login_screen.dart';
@@ -46,6 +47,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final profile = await AuthService.instance.currentProfile();
     await OrderService.instance.load();
     await NotificationService.instance.load();
+    if (email != null && email.isNotEmpty) {
+      final isAdmin = profile?['role'] == 'admin';
+      OrderService.instance.startRealtimeSync(userEmail: email, isAdmin: isAdmin);
+      NotificationService.instance.startRealtimeSync(userEmail: email, isAdmin: isAdmin);
+      ChatService.instance.startRealtimeSync(userEmail: email);
+    }
     if (!mounted) return;
     setState(() {
       _email = email;

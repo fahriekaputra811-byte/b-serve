@@ -53,6 +53,9 @@ void main() {
 
     expect(find.text('Email / No. HP wajib diisi'), findsOneWidget);
     expect(find.text('Password wajib diisi'), findsOneWidget);
+    expect(find.text('Google'), findsNothing);
+    expect(find.text('Apple'), findsNothing);
+    expect(find.text('Akun Demo Cepat (Klik untuk isi):'), findsNothing);
   });
 
   testWidgets('HomeTab filters service categories by search query',
@@ -186,6 +189,13 @@ void main() {
 
     expect(find.text('Daftar Jadi Penjual'), findsOneWidget);
     expect(find.text('Kategori Keahlian Utama'), findsOneWidget);
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lainnya (Ketik Mandiri)').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ketik kategori jasa Anda (mis. Jasa Make Up)'), findsOneWidget);
   });
 
   testWidgets('Admin verify payment forwards order to Seller for completion & payout',
@@ -314,5 +324,22 @@ void main() {
     await tester.tap(find.text('Verified'));
     await tester.pump();
     expect(find.text('Raka Creative Studio'), findsOneWidget);
+  });
+
+  testWidgets('CategoryServicesScreen blocks ordering when category has no sellers',
+      (WidgetTester tester) async {
+    await SellerServiceRepo.instance.load();
+    final emptyCat = ServiceCategory.all.firstWhere(
+      (c) => !SellerServiceRepo.instance.services
+          .any((s) => s.isActive && s.categoryName == c.name),
+      orElse: () => const ServiceCategory('Kategori Kosong Test', Icons.build, 10000),
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: CategoryServicesScreen(category: emptyCat)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Belum Bisa Dipesan'), findsOneWidget);
+    expect(find.text('Pesan Jasa Kustom'), findsNothing);
   });
 }

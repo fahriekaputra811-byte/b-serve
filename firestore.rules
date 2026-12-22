@@ -64,10 +64,9 @@ service cloud.firestore {
     }
 
     match /notifications/{notifId} {
-      allow read, update: if isSignedIn() &&
+      allow read, update, delete: if isSignedIn() &&
         (resource.data.userId == userEmail() || isAdmin());
       allow create: if isSignedIn();
-      allow delete: if isAdmin();
     }
 
     match /chats/{msgId} {
@@ -84,6 +83,11 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if isSignedIn();
       allow delete: if isAdmin();
+    }
+
+    match /app_config/{docId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
     }
   }
 }

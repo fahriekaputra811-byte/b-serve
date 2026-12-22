@@ -604,14 +604,22 @@ class _AddServiceDialog extends StatefulWidget {
 }
 
 class _AddServiceDialogState extends State<_AddServiceDialog> {
+  static const _customCategoryOption = 'Lainnya (Ketik Mandiri)';
+
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleCtrl;
   late final TextEditingController _priceCtrl;
   late final TextEditingController _daysCtrl;
   late final TextEditingController _descCtrl;
+  late final TextEditingController _customCategoryCtrl;
   late String _category;
   String? _mainImgBase64;
   String? _error;
+
+  bool get _isCustomCategory => _category == _customCategoryOption;
+
+  String get _resolvedCategory =>
+      _isCustomCategory ? _customCategoryCtrl.text.trim() : _category;
 
   @override
   void initState() {
@@ -622,10 +630,19 @@ class _AddServiceDialogState extends State<_AddServiceDialog> {
     _daysCtrl = TextEditingController(text: (e?.estimatedDays ?? 3).toString());
     _descCtrl = TextEditingController(text: e?.description ?? '');
     _mainImgBase64 = e?.mainImageBase64;
-    _category = e?.categoryName ??
+
+    final rawCat = e?.categoryName ??
         (widget.profile['sellerCategory']!.isNotEmpty
             ? widget.profile['sellerCategory']!
             : ServiceCategory.all.first.name);
+    final isKnown = ServiceCategory.all.any((c) => c.name == rawCat);
+    if (isKnown) {
+      _category = rawCat;
+      _customCategoryCtrl = TextEditingController();
+    } else {
+      _category = _customCategoryOption;
+      _customCategoryCtrl = TextEditingController(text: rawCat);
+    }
   }
 
   @override
@@ -634,6 +651,7 @@ class _AddServiceDialogState extends State<_AddServiceDialog> {
     _priceCtrl.dispose();
     _daysCtrl.dispose();
     _descCtrl.dispose();
+    _customCategoryCtrl.dispose();
     super.dispose();
   }
 
@@ -695,14 +713,37 @@ class _AddServiceDialogState extends State<_AddServiceDialog> {
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: _category,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Kategori'),
-                items: ServiceCategory.all
-                    .map((c) => DropdownMenuItem(value: c.name, child: Text(c.name)))
-                    .toList(),
+                items: [
+                  ...ServiceCategory.all
+                      .map((c) => DropdownMenuItem(value: c.name, child: Text(c.name))),
+                  const DropdownMenuItem(
+                    value: _customCategoryOption,
+                    child: Text(_customCategoryOption),
+                  ),
+                ],
                 onChanged: (v) {
                   if (v != null) setState(() => _category = v);
                 },
               ),
+              if (_isCustomCategory) ...[
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _customCategoryCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Ketik Kategori Sendiri',
+                    hintText: 'Contoh: Jasa Make Up',
+                  ),
+                  validator: (v) {
+                    if (!_isCustomCategory) return null;
+                    if (v == null || v.trim().length < 3) {
+                      return 'Masukkan kategori minimal 3 karakter';
+                    }
+                    return null;
+                  },
+                ),
+              ],
               const SizedBox(height: 8),
               TextFormField(
                 controller: _priceCtrl,
@@ -750,7 +791,7 @@ class _AddServiceDialogState extends State<_AddServiceDialog> {
               await SellerServiceRepo.instance.updateService(
                 widget.existing!.copyWith(
                   title: _titleCtrl.text.trim(),
-                  categoryName: _category,
+                  categoryName: _resolvedCategory,
                   price: int.parse(_priceCtrl.text.trim()),
                   estimatedDays: int.parse(_daysCtrl.text.trim()),
                   description: _descCtrl.text.trim(),
@@ -768,7 +809,7 @@ class _AddServiceDialogState extends State<_AddServiceDialog> {
                     ? widget.profile['storeName']!
                     : widget.profile['name']!,
                 title: _titleCtrl.text.trim(),
-                categoryName: _category,
+                categoryName: _resolvedCategory,
                 price: int.parse(_priceCtrl.text.trim()),
                 estimatedDays: int.parse(_daysCtrl.text.trim()),
                 description: _descCtrl.text.trim(),

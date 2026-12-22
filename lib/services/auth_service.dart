@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -20,6 +21,44 @@ class AuthService extends ChangeNotifier {
   static const adminEmail = 'admin@bserve.id';
   static const sellerDemoEmail = 'penjual@bserve.id';
   static const buyerDemoEmail = 'user@bserve.id';
+
+  StreamSubscription? _usersSub;
+
+  /// Mengaktifkan sinkronisasi real-time koleksi `users` dari Cloud Firestore
+  /// agar akun penjual/pembeli baru langsung muncul di HP lain & Admin Panel.
+  void startRealtimeSync() {
+    if (_usersSub != null || !FirestoreSync.instance.isAvailable) return;
+    _usersSub = FirestoreSync.instance.watchCollection('users', (docs) async {
+      if (docs.isEmpty) return;
+      await _mergeCloudUsers(docs);
+      notifyListeners();
+    });
+  }
+
+  /// Menarik seluruh data pengguna terbaru dari Cloud Firestore dan menggabungkannya
+  /// ke cache lokal perangkat.
+  Future<void> pullUsersFromCloud() async {
+    final docs = await FirestoreSync.instance.getCollection('users');
+    if (docs == null || docs.isEmpty) return;
+    await _mergeCloudUsers(docs);
+  }
+
+  Future<void> _mergeCloudUsers(List<Map<String, dynamic>> docs) async {
+    final p = await SharedPreferences.getInstance();
+    final users = _loadUsers(p);
+    for (final raw in docs) {
+      final email = (raw['id']?.toString() ?? '').trim().toLowerCase();
+      if (email.isEmpty) continue;
+      final clean = Map<String, dynamic>.from(raw)..remove('id');
+      final existing = users[email];
+      if (existing is Map) {
+        users[email] = {...Map<String, dynamic>.from(existing), ...clean};
+      } else {
+        users[email] = clean;
+      }
+    }
+    await p.setString(_usersKey, jsonEncode(users));
+  }
 
   Map<String, dynamic> _loadUsers(SharedPreferences p) {
     final raw = p.getString(_usersKey);
@@ -79,6 +118,38 @@ class AuthService extends ChangeNotifier {
     await p.setBool(_seededKey, true);
   }
 
+  /// Menautkan sesi lokal ke Firebase Auth (Email/Password) agar `request.auth`
+  /// di Cloud Firestore Rules terisi (penting untuk Admin, Seller, dan Buyer).
+  Future<void> _ensureFirebaseAuthSession(String email, String password) async {
+    if (Firebase.apps.isEmpty) return;
+    if (password.trim().length < 6 || !email.contains('@')) return;
+    try {
+      final auth = FirebaseAuth.instance;
+      if (auth.currentUser?.email?.toLowerCase() == email.trim().toLowerCase()) {
+        return;
+      }
+      try {
+        await auth
+            .signInWithEmailAndPassword(
+              email: email.trim(),
+              password: password,
+            )
+            .timeout(const Duration(seconds: 5));
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'user-not-found' || e.code == 'invalid-credential') {
+          await auth
+              .createUserWithEmailAndPassword(
+                email: email.trim(),
+                password: password,
+              )
+              .timeout(const Duration(seconds: 5));
+        }
+      }
+    } catch (e) {
+      debugPrint('FirebaseAuth sync skipped: $e');
+    }
+  }
+
   /// Return null jika sukses, atau pesan error.
   Future<String?> register({
     required String name,
@@ -94,8 +165,10 @@ class AuthService extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     final users = _loadUsers(p);
     final key = email.trim().toLowerCase();
-    final cleanPhone = phone.trim();
-    final phoneTaken = users.values.any((u) => u['phone'] == cleanPhone);
+    final cleanPhone = normalizePhone(phone.trim());
+    final phoneTaken = users.values.any(
+      (u) => normalizePhone(u['phone']?.toString() ?? '') == cleanPhone,
+    );
     if (users.containsKey(key) || phoneTaken) {
       return 'Email atau No. HP sudah terdaftar';
     }
@@ -114,27 +187,63 @@ class AuthService extends ChangeNotifier {
     };
     await p.setString(_usersKey, jsonEncode(users));
     await p.setString(_sessionKey, key);
+    await _ensureFirebaseAuthSession(key, password);
     await FirestoreSync.instance.setDoc('users', key, Map<String, dynamic>.from(users[key] as Map));
     notifyListeners();
     return null;
   }
 
+  /// Menormalisasi nomor HP Indonesia agar `08xx`, `628xx`, dan `+628xx`
+  /// selalu cocok saat login / cek duplikat.
+  String normalizePhone(String input) {
+    final digits = input.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (digits.startsWith('+62')) return '0${digits.substring(3)}';
+    if (digits.startsWith('62')) return '0${digits.substring(2)}';
+    return digits;
+  }
+
   Future<String?> login(String identifier, String password) async {
     await ensureDemoAccounts();
     final p = await SharedPreferences.getInstance();
-    final users = _loadUsers(p);
-    final id = identifier.trim().toLowerCase();
     final rawId = identifier.trim();
-    String? foundKey;
-    for (final e in users.entries) {
-      if (e.key == id || e.value['phone'] == rawId) {
-        foundKey = e.key;
-        break;
+    final id = rawId.toLowerCase();
+    final normalizedId = normalizePhone(rawId);
+    final looksLikePhone = !rawId.contains('@') && normalizedId.length >= 9;
+
+    String? findKey(Map<String, dynamic> map) {
+      for (final e in map.entries) {
+        final storedPhone = e.value['phone']?.toString() ?? '';
+        final normalizedStored = normalizePhone(storedPhone);
+        if (e.key == id ||
+            storedPhone == rawId ||
+            (looksLikePhone && normalizedStored == normalizedId)) {
+          return e.key;
+        }
       }
+      return null;
     }
+
+    var users = _loadUsers(p);
+    var foundKey = findKey(users);
+
+    // Jika tidak ditemukan di cache lokal (mis. akun dibuat di HP lain),
+    // tarik daftar users terbaru dari Cloud Firestore.
+    if (foundKey == null && FirestoreSync.instance.isAvailable) {
+      await pullUsersFromCloud();
+      users = _loadUsers(p);
+      foundKey = findKey(users);
+    }
+
     if (foundKey == null) return 'Akun tidak ditemukan';
     if (users[foundKey]['password'] != password) return 'Password salah';
     await p.setString(_sessionKey, foundKey);
+    await _ensureFirebaseAuthSession(foundKey, password);
+    // Pastikan dokumen user (termasuk admin) ada di Firestore untuk pengecekan rules.
+    await FirestoreSync.instance.setDoc(
+      'users',
+      foundKey,
+      Map<String, dynamic>.from(users[foundKey] as Map),
+    );
     notifyListeners();
     return null;
   }
@@ -241,6 +350,8 @@ class AuthService extends ChangeNotifier {
       'sellerStatus': 'pending',
     };
     await p.setString(_usersKey, jsonEncode(users));
+    await FirestoreSync.instance
+        .setDoc('users', email, Map<String, dynamic>.from(users[email] as Map));
     notifyListeners();
     return null;
   }
@@ -261,12 +372,17 @@ class AuthService extends ChangeNotifier {
       if (rejectionReason.isNotEmpty) 'sellerRejectionReason': rejectionReason,
     };
     await p.setString(_usersKey, jsonEncode(users));
+    await FirestoreSync.instance
+        .setDoc('users', email, Map<String, dynamic>.from(users[email] as Map));
     notifyListeners();
   }
 
-  /// Admin: mengambil semua daftar pengguna terdaftar.
+  /// Admin: mengambil semua daftar pengguna terdaftar (sinkron dari Cloud Firestore bila online).
   Future<List<Map<String, String>>> allUsers() async {
     await ensureDemoAccounts();
+    if (FirestoreSync.instance.isAvailable) {
+      await pullUsersFromCloud();
+    }
     final p = await SharedPreferences.getInstance();
     final users = _loadUsers(p);
     return users.entries.map((e) {
@@ -345,6 +461,106 @@ class AuthService extends ChangeNotifier {
     return null;
   }
 
+  /// Mengirim email verifikasi resmi melalui Firebase Auth (gratis).
+  /// Digunakan pada pendaftaran Pembeli maupun Penjual baru.
+  Future<({bool ok, bool alreadyVerified, String? error})>
+      sendFirebaseEmailVerification({
+    required String email,
+    required String password,
+  }) async {
+    if (Firebase.apps.isEmpty) {
+      return (
+        ok: false,
+        alreadyVerified: false,
+        error: 'Firebase belum terinisialisasi pada perangkat ini.',
+      );
+    }
+    try {
+      final auth = FirebaseAuth.instance;
+      UserCredential cred;
+      try {
+        cred = await auth.createUserWithEmailAndPassword(
+          email: email.trim(),
+          password: password,
+        );
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'email-already-in-use') {
+          cred = await auth.signInWithEmailAndPassword(
+            email: email.trim(),
+            password: password,
+          );
+        } else {
+          rethrow;
+        }
+      }
+      final user = cred.user;
+      if (user == null) {
+        return (
+          ok: false,
+          alreadyVerified: false,
+          error: 'Gagal membuat akun Firebase.',
+        );
+      }
+      await user.reload();
+      final refreshed = auth.currentUser;
+      if (refreshed?.emailVerified == true) {
+        return (ok: true, alreadyVerified: true, error: null);
+      }
+      await refreshed?.sendEmailVerification();
+      return (ok: true, alreadyVerified: false, error: null);
+    } on FirebaseAuthException catch (e) {
+      final msg = switch (e.code) {
+        'operation-not-allowed' =>
+          'Login Email/Password belum diaktifkan di Firebase Console.',
+        'invalid-email' => 'Format email tidak valid.',
+        'weak-password' => 'Password minimal 6 karakter.',
+        'wrong-password' => 'Email sudah terdaftar di Firebase dengan password berbeda.',
+        'too-many-requests' => 'Terlalu banyak permintaan. Coba beberapa saat lagi.',
+        _ => e.message ?? 'Gagal mengirim email verifikasi (${e.code}).',
+      };
+      return (ok: false, alreadyVerified: false, error: msg);
+    } catch (e) {
+      return (
+        ok: false,
+        alreadyVerified: false,
+        error: 'Gagal mengirim email verifikasi: $e',
+      );
+    }
+  }
+
+  /// Mengecek apakah pengguna sudah mengklik link verifikasi di emailnya.
+  Future<bool> checkFirebaseEmailVerified() async {
+    if (Firebase.apps.isEmpty) return false;
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return false;
+      await user.reload();
+      return FirebaseAuth.instance.currentUser?.emailVerified ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Mengirim ulang email verifikasi Firebase ke pengguna yang sedang aktif.
+  Future<String?> resendFirebaseEmailVerification() async {
+    if (Firebase.apps.isEmpty) {
+      return 'Firebase belum terinisialisasi pada perangkat ini.';
+    }
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return 'Sesi pendaftaran tidak ditemukan.';
+      await user.sendEmailVerification();
+      return null;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'too-many-requests') {
+        return 'Tunggu sebentar sebelum mengirim ulang email.';
+      }
+      return e.message ?? 'Gagal mengirim ulang email (${e.code}).';
+    } catch (e) {
+      return 'Gagal mengirim ulang email: $e';
+    }
+  }
+
   /// Reset password berdasarkan kecocokan email dan nomor HP terdaftar.
   Future<String?> resetPassword({
     required String email,
@@ -392,7 +608,14 @@ class AuthService extends ChangeNotifier {
     await ensureDemoAccounts();
     final p = await SharedPreferences.getInstance();
     final key = email.trim().toLowerCase();
-    final u = _loadUsers(p)[key];
+    var u = _loadUsers(p)[key];
+    if (u == null && FirestoreSync.instance.isAvailable) {
+      final cloud = await FirestoreSync.instance.getDoc('users', key);
+      if (cloud != null) {
+        await _mergeCloudUsers([cloud]);
+        u = _loadUsers(p)[key];
+      }
+    }
     if (u == null) return null;
     return {
       'name': u['name']?.toString() ?? '',

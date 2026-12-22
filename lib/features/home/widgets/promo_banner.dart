@@ -1,9 +1,24 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/utils/image_helper.dart';
 
 class PromoBanner extends StatelessWidget {
   final VoidCallback onTap;
-  const PromoBanner({super.key, required this.onTap});
+  final String badge;
+  final String title;
+  final String subtitle;
+  final String buttonText;
+  final String imageData;
+
+  const PromoBanner({
+    super.key,
+    required this.onTap,
+    this.badge = 'LAYANAN UNGGULAN',
+    this.title = 'Jasa Desain Grafis',
+    this.subtitle = 'Mulai dari Rp 25.000 • Pengerjaan Cepat',
+    this.buttonText = 'Pesan Sekarang >',
+    this.imageData = '',
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -57,9 +72,9 @@ class PromoBanner extends StatelessWidget {
                           color: Colors.amber.shade300,
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: const Text(
-                          'LAYANAN UNGGULAN',
-                          style: TextStyle(
+                        child: Text(
+                          badge,
+                          style: const TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                             color: AppColors.dark,
@@ -67,17 +82,17 @@ class PromoBanner extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'Jasa Desain Grafis',
-                        style: TextStyle(
+                      Text(
+                        title,
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      const Text(
-                        'Mulai dari Rp 25.000 • Pengerjaan Cepat',
-                        style: TextStyle(color: Colors.white70, fontSize: 12),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(color: Colors.white70, fontSize: 12),
                       ),
                       const SizedBox(height: 10),
                       ElevatedButton(
@@ -90,7 +105,7 @@ class PromoBanner extends StatelessWidget {
                           ),
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                         ),
-                        child: const Text('Pesan Sekarang >', style: TextStyle(fontWeight: FontWeight.bold)),
+                        child: Text(buttonText, style: const TextStyle(fontWeight: FontWeight.bold)),
                       ),
                     ],
                   ),
@@ -105,13 +120,19 @@ class PromoBanner extends StatelessWidget {
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(18),
-                    child: Image.asset(
-                      'flutter_assets/images/logo.jpeg',
+                    child: ImageHelper.buildImageOrFallback(
+                      base64Data: imageData,
+                      width: 78,
+                      height: 78,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const Icon(
-                        Icons.auto_awesome,
-                        color: Colors.white,
-                        size: 40,
+                      fallback: Image.asset(
+                        'flutter_assets/images/logo.jpeg',
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const Icon(
+                          Icons.auto_awesome,
+                          color: Colors.white,
+                          size: 40,
+                        ),
                       ),
                     ),
                   ),

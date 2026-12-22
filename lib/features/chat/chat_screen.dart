@@ -52,11 +52,12 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _init() async {
-    await ChatService.instance.load();
     final p = await AuthService.instance.currentProfile();
+    final email = (p?['email'] ?? '').trim().toLowerCase();
+    await ChatService.instance.load(userEmail: email);
     if (!mounted) return;
     setState(() {
-      _myEmail = p?['email'] ?? '';
+      _myEmail = email;
       _myName = (p?['storeName']?.isNotEmpty == true)
           ? p!['storeName']!
           : (p?['name'] ?? 'Pengguna');
@@ -337,7 +338,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   itemCount: msgs.length,
                   itemBuilder: (_, i) {
                     final m = msgs[i];
-                    final isMe = m.senderId == _myEmail;
+                    final isMe = m.senderId.toLowerCase() == _myEmail.toLowerCase();
                     return Align(
                       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
                       child: Padding(
